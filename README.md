@@ -8,7 +8,12 @@ Android 原生图片编辑器 + 图像工具箱。基于 [jub0t/Concat](https://
 
 ## 下载
 
-安装包在 [Releases](https://github.com/Cyril-caibao/cyril-photo/releases) 页面，文件名 `CyrilPhoto-0.9.6-arm64-release.apk`；源码包为 `CyrilPhoto-0.9.6-Source.zip`。
+安装包在 [Releases](https://github.com/Cyril-caibao/cyril-photo/releases/latest) 页面：
+
+- `CyrilPhoto-0.9.6-arm64-release.apk`（205 MB，arm64-v8a，Android 8.0+）
+- `ggml-base.bin`（148 MB，可选，离线语音模型，自行构建时需要）
+
+源码就是本仓库 `main` 分支，克隆即可。
 
 ## 功能一览
 
