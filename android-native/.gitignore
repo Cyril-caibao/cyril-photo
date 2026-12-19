@@ -3,7 +3,9 @@ build/
 app/build/
 local.properties
 .kotlin/
-# Built by build-rust.sh.
-app/src/main/jniLibs/
-app/src/main/java/uniffi/
+# Built by build-rust.sh. CyrilPhoto ships the prebuilt arm64 engine and its
+# generated bindings so a plain checkout builds without a Rust toolchain;
+# uncomment these two lines if you prefer to build them yourself.
+# app/src/main/jniLibs/
+# app/src/main/java/uniffi/
 uniffi-bindgen/Cargo.lock
