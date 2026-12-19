@@ -1,4 +1,4 @@
-CyrilPhoto 0.9.6 源码包
+CyrilPhoto 0.9.7 源码包
 =======================
 
 基于 jub0t/Concat（AGPL-3.0-or-later）改造的 Android 图片编辑/工具箱工程。
@@ -31,6 +31,9 @@ CyrilPhoto 0.9.6 源码包
        - 大图路径：超过 1280px 的图片在 1280px 工作分辨率上计算，再按行逐行与全分辨率原图融合，并按蒙版加回原图高频细节；保留原始分辨率与真实皮肤纹理，同时避免同时持有多个全尺寸像素数组造成内存峰值。
     3) 控制器新增 `prepareRetouch / updateRetouch / recommendRetouch / resetRetouch / refreshRetouchPreview / applyRetouch`，拖动滑块防抖 70ms 后台实时预览，应用走 `runBusy` 后台并替换当前选中图层位图，计入撤销历史；切换工具/图层/撤销时自动清理预览。
     4) 新增 `RetouchTest.kt` 7 项像素级单测：肤色蒙版正样本与绿/蓝/白/黑背景拒绝、磨皮降噪且背景不变+细节保留对比、美白/红润/去油光方向与边界保护、暗斑与红痘修复及蒙版限制、选区与美颜求交、超过 1280px 缩放路径分辨率与全分辨率高频细节保持、控制器预览状态+应用+撤销。
+  - 0.9.7 应用图标背景：
+    1) 应要求把图标从透明底改为白底：把 emblem-clean_1024.png（透明底黑色线稿）合成到纯白画布后再用 LANCZOS 生成 mdpi 48 / hdpi 72 / xhdpi 96 / xxhdpi 144 / xxxhdpi 192 五档 `mipmap-*/ic_launcher.png`，图形位置与外框比例保持不变，仅底色由透明变白。
+    2) AndroidManifest 的 android:icon 仍指向 @mipmap/ic_launcher；未引入自适应图标（无 mipmap-anydpi-v26），由启动器按传统图标加圆角遮罩。
   - 0.9.6 应用图标更新：
     1) 使用用户提供的透明底线框徽标（emblem-ico-icons 的 1024px 透明底母版）替换原蓝色猫图标，生成 mdpi 48 / hdpi 72 / xhdpi 96 / xxhdpi 144 / xxxhdpi 192 五档 `mipmap-*/ic_launcher.png`；保留透明背景与黑色线稿，未添加白底或底板；AndroidManifest 的 android:icon 仍指向 @mipmap/ic_launcher。
   - 0.9.5 通道曲线色阶条裁剪交互：

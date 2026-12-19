@@ -2,7 +2,7 @@
 
 Android 原生图片编辑器 + 图像工具箱。基于 [jub0t/Concat](https://github.com/jub0t/Concat)（Rust 引擎 + Kotlin/Compose 前端，AGPL-3.0-or-later）改造，在保留引擎能力的前提下，把 Krita（Android）、Image Toolbox、PhotoCraft 三款软件的主要功能移植进同一套界面，并做全量简体中文本地化。
 
-- 当前版本：**0.9.6**（versionCode 16779906）
+- 当前版本：**0.9.7**（versionCode 16779907）
 - 目标平台：Android 8.0+（arm64-v8a）
 - 应用包名：`app.concat.editor.cyrilphoto`
 
@@ -10,7 +10,7 @@ Android 原生图片编辑器 + 图像工具箱。基于 [jub0t/Concat](https://
 
 安装包在 [Releases](https://github.com/Cyril-caibao/cyril-photo/releases/latest) 页面：
 
-- `CyrilPhoto-0.9.6-arm64-release.apk`（205 MB，arm64-v8a，Android 8.0+）
+- `CyrilPhoto-0.9.7-arm64-release.apk`（205 MB，arm64-v8a，Android 8.0+）
 - `ggml-base.bin`（148 MB，可选，离线语音模型，自行构建时需要）
 
 源码就是本仓库 `main` 分支，克隆即可。
