@@ -1,0 +1,99 @@
+# CyrilPhoto
+
+Android 原生图片编辑器 + 图像工具箱。基于 [jub0t/Concat](https://github.com/jub0t/Concat)（Rust 引擎 + Kotlin/Compose 前端，AGPL-3.0-or-later）改造，在保留引擎能力的前提下，把 Krita（Android）、Image Toolbox、PhotoCraft 三款软件的主要功能移植进同一套界面，并做全量简体中文本地化。
+
+- 当前版本：**0.9.6**（versionCode 16779906）
+- 目标平台：Android 8.0+（arm64-v8a）
+- 应用包名：`app.concat.editor.cyrilphoto`
+
+## 下载
+
+安装包在 [Releases](https://github.com/Cyril-caibao/cyril-photo/releases) 页面，文件名 `CyrilPhoto-0.9.6-arm64-release.apk`；源码包为 `CyrilPhoto-0.9.6-Source.zip`。
+
+## 功能一览
+
+**调整与调色**
+
+- 图层调整、亮度/对比/饱和度/色温/色调/高光/阴影/清晰度/自然饱和度等全套滑块
+- PS 风格**颜色通道**面板：RGB / 红 / 绿 / 蓝 分通道曲线，直方图叠加，点模式与铅笔模式
+- 通道曲线**输入/输出裁剪手柄**：下方色阶条左右两端裁输入黑白场，右侧色阶条上下两端裁输出黑白场，整级吸附、不可交叉，点/铅笔切换与预设转换都不丢裁剪范围
+- PhotoCraft 实测色彩表（temperature_tint / vibrance_modern），色阶、六色范围（HSL）、可选颜色
+- 混合模式、色彩空间转换、TIFF / APNG / SVG / PDF / JPEG XL 导入导出
+
+**选区**
+
+- 矩形 / 椭圆 / 套索 / 多边形 / 磁性 / 魔棒 / 快速选区
+- 选区自由变换：移动、裁剪、复制、粘贴；布尔运算（并/交/差）
+- ML Kit 主体分割、智能选区与 AI 分割
+
+**绘画与形状**
+
+- 画笔（压力/不透明度/流量、Krita 风格笔尖）、橡皮、修复笔、克隆、渐变、填充、取色
+- 10 种矢量图形拖拽绘制，自动新建独立「形状」图层，选中后可拖动节点与整体移动
+- 图层样式、图层蒙版、自由变形、操控变形（Puppet Warp）
+
+**人像**
+
+- 美颜面板：磨皮、美白、红润、去油光、祛斑祛痘、细节保留，仅作用皮肤开关 + 肤色识别灵敏度，三档预设
+- 发丝精修与保留明暗的头发染色
+
+**AI**
+
+- AI 消除画笔（透明通道）、主体分割、OCR 文字识别、二维码/条码扫描
+- 本机离线语音模型（Whisper `ggml-base.bin`，需自行下载，见下文）
+
+**工具箱**
+
+- 裁剪/旋转/镜像、尺寸调整、压缩、格式转换、批量处理
+- GIF 生成与拆帧、动图编辑、全景重叠拼接与 5 种拼图模板
+- PDF 多页转换/导入/拆页、图片查重
+- 内置**仿剪贴板**侧栏：剪切/复制的图像进入历史，可展开收起，支持粘贴到画布任意位置或指定图层
+
+## 构建
+
+需要 JDK 17、Android SDK Platform 35 / Build-Tools 34（Gradle 8.12 由 wrapper 提供）。
+
+```bash
+export JAVA_HOME=/path/to/jdk-17
+export ANDROID_HOME=/path/to/android-sdk
+cd android-native
+echo "sdk.dir=$ANDROID_HOME" > local.properties
+chmod +x gradlew
+./gradlew :app:assembleRelease
+```
+
+产物在 `android-native/app/build/outputs/apk/release/app-release.apk`。
+
+几点说明：
+
+1. 仓库已包含预编译的 `app/src/main/jniLibs/arm64-v8a/libconcat_mobile.so`，克隆后无需 Rust 工具链即可构建；若要自己编引擎，用 `android-native/build-rust.sh`（需要 NDK + cargo-ndk），它会同时重新生成 `app/src/main/java/uniffi/` 绑定。
+2. 离线语音模型 `app/src/main/assets/models/ggml-base.bin`（148 MB）超过单文件上限，未纳入仓库；需要该功能时执行 `scripts/fetch-model.sh`，或从 Releases 的 `ggml-base.bin` 下载后放到同一路径。缺失时其余功能不受影响。
+3. 签名密钥（`cyrilphoto-signing.p12`）是私有文件，不随仓库发布。`app/build.gradle.kts` 会在该文件存在时用它签名，不存在时回退到 debug 签名，因此任何 checkout 都能构建。
+4. `local.properties` 同样不入库。
+
+## 目录结构
+
+```
+├── android-native/          Android 工程（Gradle 8.12 / AGP 8.7.3 / Kotlin 2.1.0）
+│   ├── app/src/main/java/   编辑器、工具箱、控制器
+│   ├── app/src/main/res/    界面资源与多档应用图标
+│   └── app/src/test/        Robolectric 单元测试
+├── src/                     Rust 引擎（concat crate 与多语言 locales）
+├── assets/ docs/ scripts/   上游文档与工具脚本
+├── docs/SOURCE-NOTES.zh.md  各版本改动说明与能力边界（中文）
+└── LICENSE LICENSING.md THIRD_PARTY_NOTICES.md
+```
+
+## 测试
+
+```bash
+cd android-native && ./gradlew :app:testDebugUnitTest
+```
+
+当前共 117 项单元测试，覆盖通道曲线裁剪、美颜像素级行为、选区、图形节点编辑、拼接、动图等模块。
+
+## 许可
+
+本项目继承上游 Concat 的 **AGPL-3.0-or-later**，见 `LICENSE`。第三方组件与素材（ML Kit、libjxl / jxlatte、PhotoCraft 实测色彩表等）的来源与许可见 `THIRD_PARTY_NOTICES.md` 与 `LICENSING.md`。上游商标与社区规范见 `TRADEMARK.md`、`CODE_OF_CONDUCT.md`。
+
+按 AGPL 要求，分发本软件的修改版本时需一并提供完整对应源码。
