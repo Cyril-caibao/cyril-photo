@@ -3,7 +3,30 @@
 
 package app.concat.editor.ui.editor
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import app.concat.editor.ui.theme.ConcatColors
+import app.concat.editor.ui.theme.ConcatType
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
 import androidx.annotation.StringRes
 import app.concat.editor.R
 import androidx.compose.ui.res.stringResource
@@ -158,6 +181,18 @@ private enum class Phase(val field: String, @StringRes val title: Int) {
 private val ENTRANCES = listOf("fade", "slide-left", "slide-right", "slide-up", "slide-down", "zoom-in", "zoom-out", "pop", "drop", "rise", "spin", "flip", "swing", "squash")
 private val LOOPS = listOf("pulse", "heartbeat", "float", "wiggle", "sway", "jitter", "spin", "flicker", "breathe")
 
+/** One tap sets both halves of a clip's motion: how it comes on and how it goes off. */
+private data class Combo(@StringRes val name: Int, val enter: String, val exit: String)
+
+private val COMBOS = listOf(
+    Combo(R.string.phoneClipLook_comboFade, "fade", "fade"),
+    Combo(R.string.phoneClipLook_comboPop, "pop", "zoom-out"),
+    Combo(R.string.phoneClipLook_comboSlide, "slide-left", "slide-right"),
+    Combo(R.string.phoneClipLook_comboZoom, "zoom-in", "zoom-out"),
+    Combo(R.string.phoneClipLook_comboSpin, "spin", "spin"),
+    Combo(R.string.phoneClipLook_comboRise, "rise", "drop"),
+)
+
 @Composable
 private fun moveLabel(kind: String?): String = when (kind) {
     null -> stringResource(R.string.phoneCommon_none)
@@ -186,6 +221,109 @@ private fun moveLabel(kind: String?): String = when (kind) {
     else -> kind.replace('-', ' ').replaceFirstChar { it.uppercase() }
 }
 
+/** Where a move has a title at [s]: -1 arriving, 0 at rest, 1 gone. Mirrors the engine's curves. */
+private data class Pose(
+    val dx: Float = 0f,
+    val dy: Float = 0f,
+    val scale: Float = 1f,
+    val scaleX: Float = 1f,
+    val scaleY: Float = 1f,
+    val rotation: Float = 0f,
+    val opacity: Float = 1f,
+)
+
+private fun easeOut(x: Float): Float { val p = 1f - x.coerceIn(0f, 1f); return 1f - p * p * p }
+private fun easeIn(x: Float): Float { val p = x.coerceIn(0f, 1f); return p * p * p }
+private fun sinusoid(x: Float): Float = 0.5f - 0.5f * cos(x * Math.PI.toFloat() * 2f)
+
+private fun poseOf(kind: String, s: Float): Pose {
+    val clamped = s.coerceIn(-1f, 1f)
+    val gone = abs(clamped)
+    val travel = if (clamped < 0f) -(1f - easeOut(1f - gone)) else easeIn(gone)
+    return when (kind) {
+        "fade" -> Pose(opacity = 1f - gone)
+        "slide-left" -> Pose(dx = -travel)
+        "slide-right" -> Pose(dx = travel)
+        "slide-up" -> Pose(dy = -travel)
+        "slide-down" -> Pose(dy = travel)
+        "zoom-in" -> Pose(scale = Math.pow(2.0, (travel * 1.2f).toDouble()).toFloat(), opacity = 1f - Math.pow(gone.toDouble(), 1.5).toFloat())
+        "zoom-out" -> Pose(scale = Math.pow(2.0, (-travel * 1.2f).toDouble()).toFloat(), opacity = 1f - Math.pow(gone.toDouble(), 1.5).toFloat())
+        "pop" -> if (clamped < 0f) {
+            val p = 1f - gone
+            Pose(scale = (1f + 1.7f * (p - 0.6f) * (p - 0.6f) * (p - 0.6f) - 0.7f * (p - 0.6f) * (p - 0.6f)).coerceAtLeast(0f), opacity = (p * 5f).coerceAtMost(1f))
+        } else {
+            Pose(scale = 1f - (1f + 1.7f * (gone + 0.6f) * (gone + 0.6f) * (gone + 0.6f) - 0.7f * (gone + 0.6f) * (gone + 0.6f)), opacity = ((1f - gone) * 5f).coerceAtMost(1f))
+        }
+        "drop" -> if (clamped < 0f) Pose(dy = -(1f - easeOut(1f - gone)) * 1.15f - 0.15f * sin(gone * 9f) * (1f - gone)) else Pose(dy = gone * gone * 1.2f)
+        "rise" -> Pose(dy = -travel * 0.35f, opacity = 1f - gone)
+        "spin" -> Pose(rotation = travel * 360f, scale = 1f - 0.25f * gone, opacity = 1f - gone)
+        "flip" -> Pose(scaleX = abs(cos(travel * Math.PI.toFloat() / 2f)).coerceAtLeast(0.02f), opacity = 1f - gone)
+        "swing" -> Pose(rotation = travel * 22f)
+        "squash" -> Pose(scaleX = 1f + 0.4f * gone, scaleY = 1f - 0.45f * gone)
+        // Loops: the cycle, one lap at a time.
+        "pulse" -> Pose(scale = 1f + 0.08f * sinusoid(clamped * 0.5f + 0.5f))
+        "heartbeat" -> Pose(scale = 1f + 0.09f * (sinusoid(clamped * 0.5f + 0.5f) * 2f - 1f).coerceAtLeast(0f))
+        "float" -> Pose(dy = -0.04f * sin(clamped * Math.PI.toFloat() * 2f))
+        "wiggle" -> Pose(rotation = 6f * sin(clamped * Math.PI.toFloat() * 6f))
+        "sway" -> Pose(dx = 0.05f * sin(clamped * Math.PI.toFloat() * 2f))
+        "jitter" -> Pose(dx = 0.02f * sin(clamped * 47f), dy = 0.02f * cos(clamped * 53f))
+        "flicker" -> Pose(opacity = if (sin(clamped * Math.PI.toFloat() * 8f) > 0f) 1f else 0.35f)
+        "breathe" -> Pose(scale = 1f + 0.035f * sinusoid(clamped * 0.5f + 0.5f))
+        else -> Pose()
+    }
+}
+
+/**
+ * The move as it will look: a sample title running the entrance, holding, then
+ * the exit, with the same curves the engine draws the real clip by.
+ */
+@Composable
+private fun MotionPreview(kind: String?, phase: Phase, seconds: Float) {
+    val lap = (seconds.coerceIn(0.2f, 3f) + 0.9f) * 1000f
+    val transition = rememberInfiniteTransition(label = "motionPreview")
+    val t by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(lap.toInt().coerceAtLeast(600), easing = LinearEasing)),
+        label = "t",
+    )
+    val pose = when {
+        kind == null -> Pose()
+        phase == Phase.Loop -> poseOf(kind, t)
+        else -> {
+            val s = when {
+                t < 0.35f -> t / 0.35f - 1f
+                t < 0.7f -> 0f
+                else -> (t - 0.7f) / 0.3f
+            }
+            // The exit only shows its half; the entrance only its own.
+            when (phase) {
+                Phase.Enter -> poseOf(kind, s)
+                else -> poseOf(kind, if (t < 0.7f) 0f else (t - 0.7f) / 0.3f)
+            }
+        }
+    }
+    Box(
+        Modifier.fillMaxWidth().height(84.dp).clip(RoundedCornerShape(10.dp)).background(ConcatColors.well),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            "文字动效",
+            color = ConcatColors.accent,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.graphicsLayer {
+                translationX = pose.dx * size.width
+                translationY = pose.dy * size.height
+                scaleX = pose.scale * pose.scaleX
+                scaleY = pose.scale * pose.scaleY
+                rotationZ = pose.rotation
+                alpha = pose.opacity.coerceIn(0f, 1f)
+            },
+        )
+    }
+}
+
 /**
  * How the clip comes on, goes off, and moves all along (`motion`): a move
  * by name for each, and how long it takes. All three empty takes the
@@ -194,7 +332,6 @@ private fun moveLabel(kind: String?): String = when (kind) {
 @Composable
 fun AnimationPanel(clip: Clip, onApply: (JSONObject) -> Unit, onClose: () -> Unit) {
     var phase by remember(clip.id) { mutableStateOf(Phase.Enter) }
-    // Per phase: the move's name (null for none) and its seconds.
     val motion = clip.motion
     val kinds = remember(clip.id) {
         Phase.entries.associateWith { motion?.optJSONObject(it.field)?.optString("kind")?.ifEmpty { null } }.toMutableMap()
@@ -216,9 +353,20 @@ fun AnimationPanel(clip: Clip, onApply: (JSONObject) -> Unit, onClose: () -> Uni
         }
         onApply(JSONObject().put("motion", if (out.length() == 0) JSONObject.NULL else out))
     }
+    fun applyCombo(combo: Combo) {
+        kinds[Phase.Enter] = combo.enter
+        kinds[Phase.Exit] = combo.exit
+        seconds[Phase.Enter] = seconds.getValue(Phase.Enter).coerceAtLeast(0.3f)
+        seconds[Phase.Exit] = seconds.getValue(Phase.Exit).coerceAtLeast(0.3f)
+        shown = kinds[phase]
+        send()
+    }
     // An entrance and an exit share the clip; each may take up to half of it.
     val most = if (phase == Phase.Loop) 4f else (clip.duration / 2).coerceIn(0.1, 3.0).toFloat()
+    val presets = if (phase == Phase.Loop) LOOPS else ENTRANCES
     ToolPanel(stringResource(R.string.phoneClipLook_animation), onClose = onClose, onConfirm = onClose) {
+        PanelLabel(stringResource(R.string.phoneClipLook_livePreview))
+        MotionPreview(shown, phase, length)
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
             for (each in Phase.entries) {
                 ChoiceChip(stringResource(each.title) + if (kinds[each] != null) " •" else "", phase == each, onClick = {
@@ -228,10 +376,34 @@ fun AnimationPanel(clip: Clip, onApply: (JSONObject) -> Unit, onClose: () -> Uni
                 })
             }
         }
-        PanelLabel(stringResource(if (phase == Phase.Loop) R.string.phoneClipLook_allAlong else if (phase == Phase.Enter) R.string.phoneClipLook_comesOn else R.string.phoneClipLook_goesOff))
-        Chips(listOf<String?>(null) + if (phase == Phase.Loop) LOOPS else ENTRANCES, shown, { moveLabel(it) }) {
-            shown = it
-            send()
+        PanelLabel(stringResource(R.string.phoneClipLook_presets))
+        for (row in (listOf<String?>(null) + presets).chunked(3)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs), modifier = Modifier.padding(vertical = 2.dp)) {
+                for (kind in row) {
+                    val label = if (kind == null) stringResource(R.string.phoneCommon_none) else moveLabel(kind)
+                    ChoiceChip(
+                        label,
+                        selected = (shown == kind),
+                        onClick = {
+                            shown = kind
+                            send()
+                        },
+                    )
+                }
+            }
+        }
+        if (phase != Phase.Loop) {
+            PanelLabel(stringResource(R.string.phoneClipLook_combos))
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+            ) {
+                for (combo in COMBOS) {
+                    ChoiceChip(stringResource(combo.name), selected = kinds[Phase.Enter] == combo.enter && kinds[Phase.Exit] == combo.exit, onClick = {
+                        applyCombo(combo)
+                    })
+                }
+            }
         }
         if (shown != null) {
             ValueSlider(

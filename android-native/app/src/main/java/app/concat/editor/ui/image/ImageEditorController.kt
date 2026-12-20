@@ -81,6 +81,8 @@ data class ImageLayer(
     val style: LayerStyle = LayerStyle(),
     /** Non-null when this is a dedicated vector shape layer that supports node editing. */
     val shape: ShapeSpec? = null,
+    /** Non-null when this layer is a sticker object: move, scale and turn it, then merge it down. */
+    val sticker: StickerSpec? = null,
 )
 
 data class NormRect(val left: Float = 0f, val top: Float = 0f, val right: Float = 1f, val bottom: Float = 1f) {
@@ -232,7 +234,18 @@ class ImageEditorController(
     var stickerShape by mutableStateOf(StickerShape.Circle)
     var stickerEmoji by mutableStateOf<String?>(null)
     var stickerSize by mutableFloatStateOf(120f)
+    var stickerRotation by mutableFloatStateOf(0f)
     var stickerColor by mutableIntStateOf(0xFFCBF53F.toInt())
+    /** The sticker layer the handles belong to: tap a sticker with the Sticker tool to pick it. */
+    var stickerSelectedLayerId by mutableStateOf<Long?>(null); private set
+    /** A sticker being moved, scaled or turned: drawn live, baked on release. */
+    var stickerLive by mutableStateOf<StickerSpec?>(null); private set
+    private var stickerEditBase: StickerSpec? = null
+    private var stickerEditLayerId = -1L
+    private var stickerDragMode = 0 // 0 none, 1 move, 2 rotate handle, 3 corner scale, 4 pinch
+    private var stickerEditStartX = 0f
+    private var stickerEditStartY = 0f
+    private var stickerLayerNumber = 0
 
     // Vector shape drawing tool state
     var shapeKind by mutableStateOf(ShapeKind.Rectangle)
@@ -259,6 +272,12 @@ class ImageEditorController(
     val selectedShapeLayer: ImageLayer?
         get() = shapeSelectedLayerId?.let { sid ->
             layers.firstOrNull { it.id == sid && it.shape != null && it.visible }
+        }
+
+    /** The sticker layer whose box the canvas draws, when the Sticker tool is on. */
+    val selectedStickerLayer: ImageLayer?
+        get() = stickerSelectedLayerId?.let { sid ->
+            layers.firstOrNull { it.id == sid && it.sticker != null && it.visible }
         }
 
     // PhotoCraft Puppet Warp (editable skeleton pins + ARAP mesh deformation)
@@ -474,6 +493,11 @@ class ImageEditorController(
         shapeEditBase = null
         shapeEditLayerId = -1L
         shapeSelectedLayerId = layers.firstOrNull { it.id == selectedId && it.shape != null }?.id
+        stickerSelectedLayerId = layers.firstOrNull { it.id == selectedId && it.sticker != null }?.id
+        stickerLive = null
+        stickerEditBase = null
+        stickerEditLayerId = -1L
+        stickerDragMode = 0
         resetPuppetState()
         updateHistoryCounts()
         bump()
@@ -570,6 +594,8 @@ class ImageEditorController(
         layers = list
         selectedId = list[(idx - 1).coerceIn(0, list.size - 1)].id
         if (shapeSelectedLayerId == removedId) shapeSelectedLayerId = null
+        if (stickerSelectedLayerId == removedId) stickerSelectedLayerId = null
+        if (stickerEditLayerId == removedId) cancelStickerDrag()
         if (shapeEditLayerId == removedId) cancelShapeInteraction()
         bump()
     }
@@ -3803,114 +3829,247 @@ private fun renderPhotoAdjust(src: Bitmap, params: PhotoAdjustParams, channel: C
         }
     }
 
-    fun addStickerAt(x: Float, y: Float) {
-        if (!hasImage || busy) return
-        val idx = layers.indexOfFirst { it.id == selectedId }
-        if (idx < 0) return
+    /**
+     * Places a sticker as its own layer - a live object from the first frame,
+     * not a stamp - so it can still be moved, scaled and turned afterwards.
+     */
+    fun addStickerAt(x: Float, y: Float): Boolean {
+        if (!hasImage || busy) return false
         discardPreview()
-        pushUndo()
-        val layer = layers[idx]
+        clearEraseMaskInternal()
+        commitStickerLive()
         val scale = max(docW, docH) / 1000f
-        val size = stickerSize * scale
-        val emoji = stickerEmoji
-        val channel = activeChannel
-        if (channel == ColorChannel.Rgb) {
-            val copy = layer.bitmap.copy(Bitmap.Config.ARGB_8888, true)
-            val canvas = Canvas(copy)
-            if (emoji != null) {
-                val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    textSize = size
-                    textAlign = Paint.Align.CENTER
-                }
-                canvas.drawText(emoji, x, y + size * 0.35f, paint)
-            } else {
-                drawStickerShape(canvas, x, y, size, stickerShape, stickerColor)
+        val spec = StickerSpec(
+            emoji = stickerEmoji,
+            shape = if (stickerEmoji == null) stickerShape else null,
+            cx = x.coerceIn(0f, docW.toFloat()),
+            cy = y.coerceIn(0f, docH.toFloat()),
+            size = (stickerSize * scale).coerceAtLeast(12f),
+            rotation = StickerSpec.normalizeDegrees(stickerRotation),
+            color = stickerColor,
+        )
+        pushUndo()
+        stickerLayerNumber += 1
+        val layer = ImageLayer(
+            id = nextLayerId++,
+            name = context.getString(R.string.imageEditor_layers_stickerName, stickerLayerNumber),
+            bitmap = buildStickerBitmap(spec),
+            sticker = spec,
+        )
+        val list = layers.toMutableList()
+        val at = (list.indexOfFirst { it.id == selectedId }.takeIf { it >= 0 } ?: (list.size - 1)) + 1
+        list.add(at.coerceIn(0, list.size), layer)
+        layers = list
+        selectedId = layer.id
+        stickerSelectedLayerId = layer.id
+        stickerLive = null
+        bump()
+        return true
+    }
+
+    private fun buildStickerBitmap(spec: StickerSpec): Bitmap {
+        val bmp = Bitmap.createBitmap(docW, docH, Bitmap.Config.ARGB_8888)
+        drawSticker(Canvas(bmp), spec)
+        return bmp
+    }
+
+    /** Writes [spec] into the sticker layer [id] and returns it. */
+    private fun writeStickerLayer(id: Long, spec: StickerSpec) {
+        val idx = layers.indexOfFirst { it.id == id }
+        if (idx < 0) return
+        replaceLayer(idx, layers[idx].copy(bitmap = buildStickerBitmap(spec), sticker = spec))
+    }
+
+    /** Tap while the Sticker tool is on: pick the topmost sticker under the finger. */
+    fun selectStickerAt(x: Float, y: Float, tolerance: Float = 10f): Boolean {
+        if (!hasImage || busy) return false
+        val hit = layers.lastOrNull { it.visible && it.sticker?.contains(x, y, tolerance) == true }
+        if (hit?.sticker != null) {
+            commitStickerLive()
+            discardPreview()
+            selectedId = hit.id
+            stickerSelectedLayerId = hit.id
+            stickerSize = hit.sticker.size
+            stickerRotation = hit.sticker.rotation
+            stickerShape = hit.sticker.shape ?: stickerShape
+            stickerEmoji = hit.sticker.emoji
+            stickerColor = hit.sticker.color
+            bump()
+            return true
+        }
+        if (stickerSelectedLayerId != null) {
+            commitStickerLive()
+            stickerSelectedLayerId = null
+            bump()
+        }
+        return false
+    }
+
+    /** What the finger found on the selected sticker: 1 the turn handle, 2 a corner, 0 elsewhere. */
+    fun stickerHandleAt(x: Float, y: Float, tolerance: Float = 22f): Int {
+        val spec = selectedStickerLayer?.sticker ?: return 0
+        val (rx, ry) = spec.rotateHandle()
+        if (kotlin.math.hypot((x - rx).toDouble(), (y - ry).toDouble()) <= tolerance) return 1
+        for ((cx, cy) in spec.corners()) {
+            if (kotlin.math.hypot((x - cx).toDouble(), (y - cy).toDouble()) <= tolerance) return 2
+        }
+        return 0
+    }
+
+    /** Starts dragging the selected sticker: [mode] 1 move, 2 turn, 3 scale, 4 pinch. */
+    fun beginStickerDrag(x: Float, y: Float, mode: Int) {
+        val layer = selectedStickerLayer ?: return
+        val spec = layer.sticker ?: return
+        stickerEditBase = spec
+        stickerEditLayerId = layer.id
+        stickerDragMode = mode
+        stickerEditStartX = x
+        stickerEditStartY = y
+        stickerLive = spec
+        bump()
+    }
+
+    /** Drags it: [x],[y] the finger in document pixels. */
+    fun dragSticker(x: Float, y: Float) {
+        val base = stickerEditBase ?: return
+        val spec = when (stickerDragMode) {
+            1 -> base.moved(x - stickerEditStartX, y - stickerEditStartY)
+            2 -> {
+                val from = kotlin.math.atan2((stickerEditStartY - base.cy).toDouble(), (stickerEditStartX - base.cx).toDouble())
+                val to = kotlin.math.atan2((y - base.cy).toDouble(), (x - base.cx).toDouble())
+                base.copy(rotation = StickerSpec.normalizeDegrees(base.rotation + Math.toDegrees(to - from).toFloat()))
             }
-            replaceLayer(idx, layer.copy(bitmap = copy))
+            3 -> {
+                val start = kotlin.math.hypot((stickerEditStartX - base.cx).toDouble(), (stickerEditStartY - base.cy).toDouble())
+                val now = kotlin.math.hypot((x - base.cx).toDouble(), (y - base.cy).toDouble())
+                if (start < 1.0) base else base.scaled((now / start).toFloat())
+            }
+            else -> base
+        }
+        stickerLive = spec
+        bump()
+    }
+
+    /** Two fingers: [scale] and [degrees] measured from where the pinch began. */
+    fun pinchSticker(scale: Float, degrees: Float) {
+        val base = stickerEditBase ?: return
+        stickerLive = base.scaled(scale.coerceIn(0.05f, 40f))
+            .copy(rotation = StickerSpec.normalizeDegrees(base.rotation + degrees))
+        bump()
+    }
+
+    /** Ends the gesture and bakes what was drawn into the layer, once, undoably. */
+    fun endStickerDrag() {
+        val live = stickerLive
+        val id = stickerEditLayerId
+        val base = stickerEditBase
+        stickerDragMode = 0
+        stickerEditBase = null
+        stickerEditLayerId = -1L
+        if (live != null && base != null && id >= 0 && live != base) {
+            pushUndo()
+            writeStickerLayer(id, live)
+            stickerSize = live.size
+            stickerRotation = live.rotation
         } else {
-            val mask = Bitmap.createBitmap(docW, docH, Bitmap.Config.ARGB_8888)
-            val canvas = Canvas(mask)
-            if (emoji != null) {
-                val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    textSize = size
-                    textAlign = Paint.Align.CENTER
-                }
-                canvas.drawText(emoji, x, y + size * 0.35f, paint)
-            } else {
-                drawStickerShape(canvas, x, y, size, stickerShape, Color.WHITE)
-            }
-            val value = channelComponent(stickerColor, channel)
-            val updated = applyChannelMask(layer.bitmap, mask, channel, value, 1f)
-            mask.recycle()
-            replaceLayer(idx, layer.copy(bitmap = updated))
+            stickerLive = null
+            bump()
         }
     }
 
-    private fun drawStickerShape(canvas: Canvas, cx: Float, cy: Float, size: Float, shape: StickerShape, color: Int) {
-        val s = size.coerceAtLeast(8f)
-        val half = s / 2f
-        val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            this.color = color
-            style = Paint.Style.FILL
+    fun cancelStickerDrag() {
+        stickerDragMode = 0
+        stickerEditBase = null
+        stickerEditLayerId = -1L
+        stickerLive = null
+        bump()
+    }
+
+    /** Panel sliders: draw the change live, bake it when the slider is let go. */
+    fun previewStickerSize(size: Float) {
+        val spec = stickerLive ?: selectedStickerLayer?.sticker ?: return
+        stickerEditBase = stickerEditBase ?: spec
+        stickerEditLayerId = selectedStickerLayer?.id ?: -1L
+        stickerLive = spec.copy(size = size.coerceIn(8f, 8000f))
+        bump()
+    }
+
+    fun previewStickerRotation(degrees: Float) {
+        val spec = stickerLive ?: selectedStickerLayer?.sticker ?: return
+        stickerEditBase = stickerEditBase ?: spec
+        stickerEditLayerId = selectedStickerLayer?.id ?: -1L
+        stickerLive = spec.copy(rotation = StickerSpec.normalizeDegrees(degrees))
+        bump()
+    }
+
+    /** Bakes whatever the panel or a gesture left live; harmless when nothing is pending. */
+    fun commitStickerLive() {
+        val live = stickerLive ?: return
+        val id = stickerEditLayerId
+        val base = stickerEditBase
+        stickerLive = null
+        stickerEditBase = null
+        stickerEditLayerId = -1L
+        stickerDragMode = 0
+        if (id >= 0 && base != null && live != base) {
+            writeStickerLayer(id, live)
+            stickerSize = live.size
+            stickerRotation = live.rotation
         }
-        when (shape) {
-            StickerShape.Rect -> canvas.drawRect(cx - half, cy - half * 0.72f, cx + half, cy + half * 0.72f, fill)
-            StickerShape.RoundRect -> canvas.drawRoundRect(RectF(cx - half, cy - half * 0.72f, cx + half, cy + half * 0.72f), s * 0.18f, s * 0.18f, fill)
-            StickerShape.Circle -> canvas.drawCircle(cx, cy, half, fill)
-            StickerShape.Triangle -> {
-                val p = Path().apply {
-                    moveTo(cx, cy - half)
-                    lineTo(cx + half, cy + half * 0.85f)
-                    lineTo(cx - half, cy + half * 0.85f)
-                    close()
-                }
-                canvas.drawPath(p, fill)
-            }
-            StickerShape.Heart -> {
-                val p = Path().apply {
-                    moveTo(cx, cy + half * 0.72f)
-                    cubicTo(cx - half * 1.5f, cy - half * 0.2f, cx - half * 0.7f, cy - half * 1.3f, cx, cy - half * 0.42f)
-                    cubicTo(cx + half * 0.7f, cy - half * 1.3f, cx + half * 1.5f, cy - half * 0.2f, cx, cy + half * 0.72f)
-                    close()
-                }
-                canvas.drawPath(p, fill)
-            }
-            StickerShape.Star -> {
-                val p = Path()
-                val outer = half
-                val inner = half * 0.45f
-                for (i in 0 until 10) {
-                    val angle = Math.toRadians((-90 + i * 36).toDouble())
-                    val r = if (i % 2 == 0) outer else inner
-                    val px = cx + (r * Math.cos(angle)).toFloat()
-                    val py = cy + (r * Math.sin(angle)).toFloat()
-                    if (i == 0) p.moveTo(px, py) else p.lineTo(px, py)
-                }
-                p.close()
-                canvas.drawPath(p, fill)
-            }
-            StickerShape.Arrow -> {
-                val stroke = Paint(fill).apply {
-                    style = Paint.Style.STROKE
-                    strokeWidth = (s * 0.14f).coerceAtLeast(4f)
-                    strokeCap = Paint.Cap.ROUND
-                    strokeJoin = Paint.Join.ROUND
-                }
-                val fromX = cx - half
-                val toX = cx + half
-                canvas.drawLine(fromX, cy, toX, cy, stroke)
-                canvas.drawLine(toX, cy, toX - half * 0.55f, cy - half * 0.5f, stroke)
-                canvas.drawLine(toX, cy, toX - half * 0.55f, cy + half * 0.5f, stroke)
-            }
-            StickerShape.Line -> {
-                val stroke = Paint(fill).apply {
-                    style = Paint.Style.STROKE
-                    strokeWidth = (s * 0.12f).coerceAtLeast(4f)
-                    strokeCap = Paint.Cap.ROUND
-                }
-                canvas.drawLine(cx - half, cy + half * 0.4f, cx + half, cy - half * 0.4f, stroke)
-            }
-        }
+        bump()
+    }
+
+    /** Puts the selected sticker back in the middle of the canvas. */
+    fun centerSelectedSticker() {
+        val layer = selectedStickerLayer ?: return
+        val spec = layer.sticker ?: return
+        pushUndo()
+        writeStickerLayer(layer.id, spec.copy(cx = docW / 2f, cy = docH / 2f))
+        bump()
+    }
+
+    /** Drops the selection box, keeping whatever the handles left in place. */
+    fun deselectSticker() {
+        commitStickerLive()
+        stickerSelectedLayerId = null
+        bump()
+    }
+
+    /** Mirrors the selected sticker, keeping its centre, size and angle. */
+    fun flipSelectedSticker(horizontal: Boolean) {
+        commitStickerLive()
+        val layer = selectedStickerLayer ?: return
+        val spec = layer.sticker ?: return
+        pushUndo()
+        val next = if (horizontal) spec.copy(flipH = !spec.flipH) else spec.copy(flipV = !spec.flipV)
+        writeStickerLayer(layer.id, next)
+        bump()
+    }
+
+    /** Re-dresses the selected sticker in place: another figure, emoji or colour. */
+    fun restyleSelectedSticker(emoji: String?, shape: StickerShape?, color: Int? = null) {
+        val layer = selectedStickerLayer ?: return
+        val spec = layer.sticker ?: return
+        val next = spec.copy(
+            emoji = emoji,
+            shape = if (emoji == null) (shape ?: spec.shape ?: StickerShape.Circle) else null,
+            color = color ?: spec.color,
+        )
+        pushUndo()
+        writeStickerLayer(layer.id, next)
+        bump()
+    }
+
+    /** Merges the selected sticker into an ordinary bitmap layer. */
+    fun mergeSelectedSticker() {
+        commitStickerLive()
+        val layer = selectedStickerLayer ?: return
+        val idx = layers.indexOfFirst { it.id == layer.id }
+        if (idx < 0) return
+        pushUndo()
+        replaceLayer(idx, layer.copy(sticker = null))
+        stickerSelectedLayerId = null
+        bump()
     }
 
     // ---- exporting -------------------------------------------------------

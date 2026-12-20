@@ -2,7 +2,7 @@
 
 Android 原生图片编辑器 + 图像工具箱。基于 [jub0t/Concat](https://github.com/jub0t/Concat)（Rust 引擎 + Kotlin/Compose 前端，AGPL-3.0-or-later）改造，在保留引擎能力的前提下，把 Krita（Android）、Image Toolbox、PhotoCraft 三款软件的主要功能移植进同一套界面，并做全量简体中文本地化。
 
-- 当前版本：**0.9.7**（versionCode 16779907）
+- 当前版本：**0.9.8**（versionCode 16779908）
 - 目标平台：Android 8.0+（arm64-v8a）
 - 应用包名：`app.concat.editor.cyrilphoto`
 
@@ -10,7 +10,7 @@ Android 原生图片编辑器 + 图像工具箱。基于 [jub0t/Concat](https://
 
 安装包在 [Releases](https://github.com/Cyril-caibao/cyril-photo/releases/latest) 页面：
 
-- `CyrilPhoto-0.9.7-arm64-release.apk`（205 MB，arm64-v8a，Android 8.0+）
+- `CyrilPhoto-0.9.8-arm64-release.apk`（205 MB，arm64-v8a，Android 8.0+）
 - `ggml-base.bin`（148 MB，可选，离线语音模型，自行构建时需要）
 
 源码就是本仓库 `main` 分支，克隆即可。
@@ -31,6 +31,12 @@ Android 原生图片编辑器 + 图像工具箱。基于 [jub0t/Concat](https://
 - 选区自由变换：移动、裁剪、复制、粘贴；布尔运算（并/交/差）
 - ML Kit 主体分割、智能选区与 AI 分割
 
+**贴纸**
+
+- 贴纸是独立图层上的**可编辑对象**：单指拖动、双指捏合同步缩放+旋转、四角手柄等比缩放、顶部手柄绕中心旋转
+- 面板滑块实时调大小（24–1400px）与角度（-180°–180°），支持 -90/0/90/180 吸附、水平/垂直翻转、居中、合并到图层、删除
+- 8 种矢量图形 + emoji，选中状态下可直接换图形/emoji/颜色
+
 **绘画与形状**
 
 - 画笔（压力/不透明度/流量、Krita 风格笔尖）、橡皮、修复笔、克隆、渐变、填充、取色
@@ -41,6 +47,11 @@ Android 原生图片编辑器 + 图像工具箱。基于 [jub0t/Concat](https://
 
 - 美颜面板：磨皮、美白、红润、去油光、祛斑祛痘、细节保留，仅作用皮肤开关 + 肤色识别灵敏度，三档预设
 - 发丝精修与保留明暗的头发染色
+
+**视频文字动效**
+
+- 文字/图片片段可加 14 种入场、14 种出场与 9 种循环动效（淡入、左右上下滑动、缩放推拉、弹出、坠落、升起、旋转、翻转、摇摆、挤压、脉动、心跳、漂浮、抖动、闪烁、呼吸等）
+- 面板分“入场 / 出场 / 循环”三页网格，6 组常用组合一键套用，附实时动效预览与时长调节
 
 **AI**
 

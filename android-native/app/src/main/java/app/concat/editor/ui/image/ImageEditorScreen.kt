@@ -168,6 +168,9 @@ fun ImageEditorScreen(onBack: () -> Unit) {
     }
 
     var tool by remember { mutableStateOf<ImageTool?>(null) }
+    // A sticker's live edit is baked the moment the tool leaves it, so the layer
+    // never keeps a bitmap that disagrees with what the canvas showed.
+    LaunchedEffect(tool) { if (tool != ImageTool.Sticker) controller.commitStickerLive() }
     var navMode by remember { mutableStateOf(false) }
     var gradientFrom by remember { mutableStateOf<androidx.compose.ui.geometry.Offset?>(null) }
     var gradientTo by remember { mutableStateOf<androidx.compose.ui.geometry.Offset?>(null) }
@@ -578,9 +581,94 @@ fun ImageEditorScreen(onBack: () -> Unit) {
                                     val (x, y) = view.toDoc(off.x, off.y)
                                     if (x in 0f..controller.docW.toFloat() && y in 0f..controller.docH.toFloat()) controller.addTextAt(x, y)
                                 }
-                                ImageTool.Sticker -> detectTapGestures { off ->
-                                    val (x, y) = view.toDoc(off.x, off.y)
-                                    if (x in 0f..controller.docW.toFloat() && y in 0f..controller.docH.toFloat()) controller.addStickerAt(x, y)
+                                ImageTool.Sticker -> awaitEachGesture {
+                                    // A sticker stays an object: one finger moves it, two scale
+                                    // and turn it, its handles do the same, and a tap on empty
+                                    // canvas places a new one.
+                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                    val slop = viewConfiguration.touchSlop
+                                    val tol = 18.dp.toPx() / view.scale
+                                    val handleTol = 24.dp.toPx() / view.scale
+                                    val (startX, startY) = view.toDoc(down.position.x, down.position.y)
+                                    var started = false
+                                    var pinchSpan = 0f
+                                    var pinchAngle = 0f
+                                    var zoom = 1f
+                                    var turn = 0f
+                                    try {
+                                        while (true) {
+                                            val event = awaitPointerEvent()
+                                            val pressed = event.changes.filter { it.pressed }
+                                            if (pressed.isEmpty()) break
+                                            if (pressed.size >= 2) {
+                                                val a = pressed[0].position
+                                                val b = pressed[1].position
+                                                val span = kotlin.math.hypot((a.x - b.x).toDouble(), (a.y - b.y).toDouble()).toFloat()
+                                                val angle = Math.toDegrees(
+                                                    kotlin.math.atan2((b.y - a.y).toDouble(), (b.x - a.x).toDouble()),
+                                                ).toFloat()
+                                                if (!started) {
+                                                    val cx = (a.x + b.x) / 2f
+                                                    val cy = (a.y + b.y) / 2f
+                                                    val (dx, dy) = view.toDoc(cx, cy)
+                                                    if (controller.selectedStickerLayer?.sticker?.contains(dx, dy, tol) != true) {
+                                                        controller.selectStickerAt(dx, dy, tol)
+                                                    }
+                                                    if (controller.selectedStickerLayer != null) {
+                                                        controller.beginStickerDrag(dx, dy, 4)
+                                                        started = true
+                                                    }
+                                                    pinchSpan = span
+                                                    pinchAngle = angle
+                                                    zoom = 1f
+                                                    turn = 0f
+                                                } else {
+                                                    if (pinchSpan > 1f && span > 1f) zoom *= span / pinchSpan
+                                                    var d = angle - pinchAngle
+                                                    if (d > 180f) d -= 360f
+                                                    if (d < -180f) d += 360f
+                                                    turn += d
+                                                    pinchSpan = span
+                                                    pinchAngle = angle
+                                                    controller.pinchSticker(zoom, turn)
+                                                }
+                                                event.changes.forEach { it.consume() }
+                                            } else {
+                                                val point = pressed[0].position
+                                                if (!started) {
+                                                    val moved = kotlin.math.hypot(
+                                                        (point.x - down.position.x).toDouble(),
+                                                        (point.y - down.position.y).toDouble(),
+                                                    ).toFloat() > slop
+                                                    if (moved) {
+                                                        val (sx, sy) = view.toDoc(down.position.x, down.position.y)
+                                                        val handle = controller.stickerHandleAt(sx, sy, handleTol)
+                                                        val onSelected = controller.selectedStickerLayer?.sticker?.contains(sx, sy, tol) == true
+                                                        when {
+                                                            handle == 1 -> { controller.beginStickerDrag(sx, sy, 2); started = true }
+                                                            handle == 2 -> { controller.beginStickerDrag(sx, sy, 3); started = true }
+                                                            onSelected -> { controller.beginStickerDrag(sx, sy, 1); started = true }
+                                                            controller.selectStickerAt(sx, sy, tol) -> {
+                                                                controller.beginStickerDrag(sx, sy, 1)
+                                                                started = true
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                                if (started && controller.stickerLive != null) {
+                                                    val (x, y) = view.toDoc(point.x, point.y)
+                                                    controller.dragSticker(x, y)
+                                                }
+                                                event.changes.forEach { if (it.pressed) it.consume() }
+                                            }
+                                        }
+                                        if (started) controller.endStickerDrag()
+                                        else if (startX in 0f..controller.docW.toFloat() && startY in 0f..controller.docH.toFloat()) {
+                                            if (!controller.selectStickerAt(startX, startY, tol)) controller.addStickerAt(startX, startY)
+                                        }
+                                    } catch (_: Throwable) {
+                                        controller.cancelStickerDrag()
+                                    }
                                 }
                                 ImageTool.Crop -> {
                                     var handle: CropHandle? = null
@@ -826,6 +914,7 @@ fun ImageEditorScreen(onBack: () -> Unit) {
                                         val ftSelOnly = controller.freeTransformSelectionOnly
                                         if (tool == ImageTool.FreeTransform && controller.freeTransformActive && layer.id == controller.selectedId && !ftSelOnly) continue
                                         if (tool == ImageTool.Shape && controller.shapeLivePreview != null && layer.id == controller.shapeSelectedLayerId) continue
+                                        if (tool == ImageTool.Sticker && controller.stickerLive != null && layer.id == controller.stickerSelectedLayerId) continue
                                         val bmp = when {
                                             layer.id == previewId && preview != null -> preview
                                             layer.id == controller.puppetPreviewLayerId && controller.puppetPreviewBitmap != null -> controller.puppetPreviewBitmap!!
@@ -1044,6 +1133,42 @@ fun ImageEditorScreen(onBack: () -> Unit) {
                                             drawCircle(ConcatColors.accent, 7.dp.toPx(), c, style = Stroke(width = 2.dp.toPx()))
                                             drawCircle(ConcatColors.accent, 2.5.dp.toPx(), c)
                                         }
+                                    }
+                                }
+                            }
+                            if (tool == ImageTool.Sticker) {
+                                val spec = controller.stickerLive ?: controller.selectedStickerLayer?.sticker
+                                if (spec != null) {
+                                    drawIntoCanvas { canvas ->
+                                        val nc = canvas.nativeCanvas
+                                        val saved = nc.save()
+                                        nc.translate(px, py)
+                                        nc.scale(s, s)
+                                        drawSticker(nc, spec)
+                                        nc.restoreToCount(saved)
+                                    }
+                                    val corners = spec.corners().map { (hx, hy) -> Offset(px + hx * s, py + hy * s) }
+                                    for (i in corners.indices) {
+                                        drawLine(
+                                            color = ConcatColors.accent.copy(alpha = 0.85f),
+                                            start = corners[i],
+                                            end = corners[(i + 1) % corners.size],
+                                            strokeWidth = 1.dp.toPx(),
+                                        )
+                                    }
+                                    val topMiddle = Offset(
+                                        (corners[0].x + corners[1].x) / 2f,
+                                        (corners[0].y + corners[1].y) / 2f,
+                                    )
+                                    val (rhx, rhy) = spec.rotateHandle()
+                                    val handle = Offset(px + rhx * s, py + rhy * s)
+                                    drawLine(ConcatColors.accent, topMiddle, handle, 1.dp.toPx())
+                                    drawCircle(Color.White, 9.dp.toPx(), handle)
+                                    drawCircle(ConcatColors.accent, 9.dp.toPx(), handle, style = Stroke(width = 2.dp.toPx()))
+                                    drawCircle(ConcatColors.accent, 3.5.dp.toPx(), handle)
+                                    for (c in corners) {
+                                        drawCircle(Color.White, 6.dp.toPx(), c)
+                                        drawCircle(ConcatColors.accent, 6.dp.toPx(), c, style = Stroke(width = 1.8.dp.toPx()))
                                     }
                                 }
                             }
@@ -4112,8 +4237,59 @@ private fun shapeKindLabel(kind: ShapeKind): Int = when (kind) {
 
 @Composable
 private fun StickerPanel(controller: ImageEditorController) {
+    val selected = controller.selectedStickerLayer
+    val spec = controller.stickerLive ?: selected?.sticker
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = Spacing.lg)) {
         PanelTitle(stringResource(R.string.imageEditor_sticker_title), Modifier.padding(0.dp))
+        if (spec != null) {
+            Text(
+                stringResource(R.string.imageEditor_sticker_selected) + " · " + stringResource(R.string.imageEditor_sticker_size) +
+                    " ${spec.size.roundToInt()} · " + stringResource(R.string.imageEditor_sticker_rotation) + " ${spec.rotation.roundToInt()}°",
+                style = ConcatType.label,
+                color = ConcatColors.accent,
+                modifier = Modifier.padding(top = 2.dp, bottom = 2.dp),
+            )
+            ValueSlider(
+                label = stringResource(R.string.imageEditor_sticker_size),
+                value = spec.size,
+                range = 24f..1400f,
+                describe = { it.roundToInt().toString() },
+                onChange = { controller.previewStickerSize(it) },
+                onDone = { controller.commitStickerLive() },
+            )
+            ValueSlider(
+                label = stringResource(R.string.imageEditor_sticker_rotation),
+                value = spec.rotation,
+                range = -180f..180f,
+                describe = { "${it.roundToInt()}°" },
+                onChange = { controller.previewStickerRotation(it) },
+                onDone = { controller.commitStickerLive() },
+            )
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                for (angle in listOf(-90f, 0f, 90f, 180f)) {
+                    ChoiceChip("${angle.roundToInt()}°", spec.rotation.roundToInt() == angle.roundToInt(), onClick = {
+                        controller.previewStickerRotation(angle)
+                        controller.commitStickerLive()
+                    })
+                }
+                ChoiceChip(stringResource(R.string.imageEditor_sticker_flipH), spec.flipH, onClick = { controller.flipSelectedSticker(true) })
+                ChoiceChip(stringResource(R.string.imageEditor_sticker_flipV), spec.flipV, onClick = { controller.flipSelectedSticker(false) })
+                ChoiceChip(stringResource(R.string.imageEditor_sticker_center), false, onClick = { controller.centerSelectedSticker() })
+                ChoiceChip(stringResource(R.string.imageEditor_sticker_merge), false, onClick = { controller.mergeSelectedSticker() })
+                ChoiceChip(stringResource(R.string.imageEditor_sticker_delete), false, onClick = { controller.deleteLayer() })
+                ChoiceChip(stringResource(R.string.imageEditor_sticker_apply), false, onClick = { controller.deselectSticker() })
+            }
+            Text(
+                stringResource(R.string.imageEditor_sticker_gestureHint),
+                style = ConcatType.caption,
+                color = ConcatColors.fgDim,
+                modifier = Modifier.padding(top = 4.dp, bottom = 6.dp),
+            )
+            Box(Modifier.fillMaxWidth().padding(vertical = 6.dp).height(1.dp).background(ConcatColors.line))
+        }
         Text(stringResource(R.string.imageEditor_sticker_shape), style = ConcatType.label, color = ConcatColors.fgMuted, modifier = Modifier.padding(top = 4.dp))
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 4.dp),
@@ -4123,6 +4299,7 @@ private fun StickerPanel(controller: ImageEditorController) {
                 ChoiceChip(stringResource(shapeLabel(shape)), selected = controller.stickerEmoji == null && controller.stickerShape == shape, onClick = {
                     controller.stickerEmoji = null
                     controller.stickerShape = shape
+                    if (selected != null) controller.restyleSelectedSticker(null, shape)
                 })
             }
         }
@@ -4133,12 +4310,15 @@ private fun StickerPanel(controller: ImageEditorController) {
         ) {
             for (emoji in emojiStickers) {
                 val shape = RoundedCornerShape(12.dp)
-                val selected = controller.stickerEmoji == emoji
+                val chosen = controller.stickerEmoji == emoji
                 Box(
                     Modifier.size(40.dp).clip(shape)
-                        .background(if (selected) ConcatColors.accentSoft else ConcatColors.raised)
-                        .border(1.dp, if (selected) ConcatColors.accent else Color.Transparent, shape)
-                        .clickable { controller.stickerEmoji = emoji },
+                        .background(if (chosen) ConcatColors.accentSoft else ConcatColors.raised)
+                        .border(1.dp, if (chosen) ConcatColors.accent else Color.Transparent, shape)
+                        .clickable {
+                            controller.stickerEmoji = emoji
+                            if (selected != null) controller.restyleSelectedSticker(emoji, null)
+                        },
                     contentAlignment = Alignment.Center,
                 ) { Text(emoji, fontSize = 20.sp) }
             }
@@ -4154,9 +4334,17 @@ private fun StickerPanel(controller: ImageEditorController) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(stringResource(R.string.imageEditor_sticker_color), style = ConcatType.label, color = ConcatColors.fgMuted)
             }
-            ColorSwatchRow(selected = controller.stickerColor, onPick = { controller.stickerColor = it })
+            ColorSwatchRow(selected = controller.stickerColor, onPick = {
+                controller.stickerColor = it
+                if (selected != null) controller.restyleSelectedSticker(null, null, it)
+            })
         }
-        Text(stringResource(R.string.imageEditor_sticker_placeHint), style = ConcatType.caption, color = ConcatColors.fgDim, modifier = Modifier.padding(top = 6.dp, bottom = 8.dp))
+        Text(
+            stringResource(if (selected != null) R.string.imageEditor_sticker_pickHint else R.string.imageEditor_sticker_placeHint),
+            style = ConcatType.caption,
+            color = ConcatColors.fgDim,
+            modifier = Modifier.padding(top = 6.dp, bottom = 8.dp),
+        )
     }
 }
 
