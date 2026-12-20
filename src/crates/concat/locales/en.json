@@ -2237,5 +2237,21 @@
   "phoneClipLook.comboRise": "Rise in, drop out",
   "phoneClipLook.textTitle": "Text animation",
   "imageEditor.sticker.flipH": "Flip H",
-  "imageEditor.sticker.flipV": "Flip V"
+  "imageEditor.sticker.flipV": "Flip V",
+  "phoneClipLook.creative": "Creative",
+  "phoneClipLook.keyBoth": "Both",
+  "phoneClipLook.keyClear": "Clear keys",
+  "phoneClipLook.keyHint": "Built from keyframes: an exit is the entrance played backwards. Applying one replaces the named move of the half it covers.",
+  "phoneClipLook.keyGlass": "Glass shards",
+  "phoneClipLook.keyShatter": "Shatter & rebuild",
+  "phoneClipLook.keyStitch": "Stitched together",
+  "phoneClipLook.keyCurtain": "Light bar opens",
+  "phoneClipLook.keyCard": "Card turn",
+  "phoneClipLook.keySqueeze": "Tracking squeeze",
+  "phoneClipLook.keyBounce": "Bounce landing",
+  "phoneClipLook.keyPendulum": "Pendulum",
+  "phoneClipLook.keyMagnet": "Magnetic snap",
+  "phoneClipLook.keyGlitch": "Glitch current",
+  "phoneClipLook.keyStamp": "Stamp down",
+  "phoneClipLook.keySpiral": "Spiral in"
 }

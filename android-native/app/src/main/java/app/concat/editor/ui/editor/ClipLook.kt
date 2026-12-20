@@ -222,7 +222,7 @@ private fun moveLabel(kind: String?): String = when (kind) {
 }
 
 /** Where a move has a title at [s]: -1 arriving, 0 at rest, 1 gone. Mirrors the engine's curves. */
-private data class Pose(
+data class Pose(
     val dx: Float = 0f,
     val dy: Float = 0f,
     val scale: Float = 1f,
@@ -273,6 +273,30 @@ private fun poseOf(kind: String, s: Float): Pose {
     }
 }
 
+/** The sample title the previews move: one line, centre stage. */
+@Composable
+private fun PreviewStage(pose: Pose) {
+    Box(
+        Modifier.fillMaxWidth().height(84.dp).clip(RoundedCornerShape(10.dp)).background(ConcatColors.well),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            "文字动效",
+            color = ConcatColors.accent,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.graphicsLayer {
+                translationX = pose.dx * size.width
+                translationY = pose.dy * size.height
+                scaleX = pose.scale * pose.scaleX
+                scaleY = pose.scale * pose.scaleY
+                rotationZ = pose.rotation
+                alpha = pose.opacity.coerceIn(0f, 1f)
+            },
+        )
+    }
+}
+
 /**
  * The move as it will look: a sample title running the entrance, holding, then
  * the exit, with the same curves the engine draws the real clip by.
@@ -303,34 +327,71 @@ private fun MotionPreview(kind: String?, phase: Phase, seconds: Float) {
             }
         }
     }
-    Box(
-        Modifier.fillMaxWidth().height(84.dp).clip(RoundedCornerShape(10.dp)).background(ConcatColors.well),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            "文字动效",
-            color = ConcatColors.accent,
-            fontSize = 20.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.graphicsLayer {
-                translationX = pose.dx * size.width
-                translationY = pose.dy * size.height
-                scaleX = pose.scale * pose.scaleX
-                scaleY = pose.scale * pose.scaleY
-                rotationZ = pose.rotation
-                alpha = pose.opacity.coerceIn(0f, 1f)
-            },
-        )
-    }
+    PreviewStage(pose)
 }
+
+/** A creative score as it will look: the entrance, a hold, then its own reverse. */
+@Composable
+private fun KeyMotionPreview(preset: KeyPreset, scope: KeyScope, seconds: Float) {
+    val lap = (seconds.coerceIn(0.15f, 3f) * 2f + 0.6f) * 1000f
+    val transition = rememberInfiniteTransition(label = "keyPreview")
+    val t by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(lap.toInt().coerceAtLeast(500), easing = LinearEasing)),
+        label = "keyT",
+    )
+    // The clip in miniature: entrance, a still middle, the exit - as one lap.
+    val pose = when {
+        t < 0.42f -> if (scope == KeyScope.Exit) Pose() else preset.poseAt((t / 0.42f).toDouble())
+        t < 0.6f -> if (scope == KeyScope.Exit) Pose() else preset.poseAt(1.0)
+        t < 0.98f -> {
+            val back = 1.0 - (t - 0.6f) / 0.38f
+            if (scope == KeyScope.Enter) PresetRest else preset.poseAt(back)
+        }
+        else -> if (scope == KeyScope.Enter) PresetRest else preset.poseAt(0.0)
+    }
+    PreviewStage(pose)
+}
+
+/** The title at rest, which is what an entrance hands over to and an exit starts from. */
+private val PresetRest = Pose()
 
 /**
  * How the clip comes on, goes off, and moves all along (`motion`): a move
  * by name for each, and how long it takes. All three empty takes the
  * animation off.
  */
+/** How far a creative score reaches: the entrance, the exit, or both. */
+private enum class KeyScope(@StringRes val title: Int) {
+    Enter(R.string.motion_in),
+    Exit(R.string.motion_out),
+    Both(R.string.phoneClipLook_keyBoth),
+}
+
 @Composable
-fun AnimationPanel(clip: Clip, onApply: (JSONObject) -> Unit, onClose: () -> Unit) {
+private fun scopeLabel(scope: KeyScope): String = stringResource(scope.title)
+
+/**
+ * How the clip comes on, goes off, and moves all along (`motion`): a move
+ * by name for each, and how long it takes. All three empty takes the
+ * animation off.
+ *
+ * The creative presets are the other half: scores of keyframes on the clip's
+ * own numbers (`setClipKey`), which reach shapes a named move cannot - the
+ * pieces snapping together, a card turning, a damped swing - and whose exit
+ * is simply the same score run backwards. Applying one clears the numbers it
+ * writes, then lays the entrance and/or the reversed exit, and drops the
+ * named move of that half so the two do not play at once.
+ */
+@Composable
+fun AnimationPanel(
+    clip: Clip,
+    onApply: (JSONObject) -> Unit,
+    onApplyKeys: (KeyPreset, Boolean, Boolean, Float, JSONObject?) -> Unit,
+    onClearKeys: () -> Unit,
+    onClose: () -> Unit,
+) {
     var phase by remember(clip.id) { mutableStateOf(Phase.Enter) }
     val motion = clip.motion
     val kinds = remember(clip.id) {
@@ -341,6 +402,24 @@ fun AnimationPanel(clip: Clip, onApply: (JSONObject) -> Unit, onClose: () -> Uni
     }
     var shown by remember(clip.id) { mutableStateOf(kinds[Phase.Enter]) }
     var length by remember(clip.id) { mutableFloatStateOf(seconds.getValue(Phase.Enter)) }
+    var scope by remember(clip.id) { mutableStateOf(KeyScope.Both) }
+    var chosen by remember(clip.id) { mutableStateOf<KeyPreset?>(null) }
+    val keyed = clip.keys.isNotEmpty()
+
+    /** The motion left once [hitEnter]/[hitExit] are taken over by keys: the loop, and the other half. */
+    fun motionWithout(hitEnter: Boolean, hitExit: Boolean): JSONObject? {
+        val out = JSONObject()
+        for (each in Phase.entries) {
+            if (each == Phase.Enter && hitEnter) continue
+            if (each == Phase.Exit && hitExit) continue
+            val kind = kinds[each] ?: continue
+            val move = JSONObject().put("kind", kind).put("seconds", seconds.getValue(each).toDouble())
+            if (each == Phase.Loop) move.put("amount", motion?.optJSONObject("loop").number("amount", 1.0))
+            out.put(each.field, move)
+        }
+        return if (out.length() == 0) null else out
+    }
+
     fun send() {
         kinds[phase] = shown
         seconds[phase] = length
@@ -353,6 +432,7 @@ fun AnimationPanel(clip: Clip, onApply: (JSONObject) -> Unit, onClose: () -> Uni
         }
         onApply(JSONObject().put("motion", if (out.length() == 0) JSONObject.NULL else out))
     }
+
     fun applyCombo(combo: Combo) {
         kinds[Phase.Enter] = combo.enter
         kinds[Phase.Exit] = combo.exit
@@ -361,12 +441,23 @@ fun AnimationPanel(clip: Clip, onApply: (JSONObject) -> Unit, onClose: () -> Uni
         shown = kinds[phase]
         send()
     }
+
+    fun applyPreset(preset: KeyPreset) {
+        val hitEnter = scope != KeyScope.Exit
+        val hitExit = scope != KeyScope.Enter
+        if (hitEnter) kinds[Phase.Enter] = null
+        if (hitExit) kinds[Phase.Exit] = null
+        chosen = preset
+        onApplyKeys(preset, hitEnter, hitExit, length.coerceAtLeast(0.15f), motionWithout(hitEnter, hitExit))
+    }
+
     // An entrance and an exit share the clip; each may take up to half of it.
     val most = if (phase == Phase.Loop) 4f else (clip.duration / 2).coerceIn(0.1, 3.0).toFloat()
     val presets = if (phase == Phase.Loop) LOOPS else ENTRANCES
     ToolPanel(stringResource(R.string.phoneClipLook_animation), onClose = onClose, onConfirm = onClose) {
         PanelLabel(stringResource(R.string.phoneClipLook_livePreview))
-        MotionPreview(shown, phase, length)
+        val preview = chosen
+        if (preview != null) KeyMotionPreview(preview, scope, length) else MotionPreview(shown, phase, length)
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
             for (each in Phase.entries) {
                 ChoiceChip(stringResource(each.title) + if (kinds[each] != null) " •" else "", phase == each, onClick = {
@@ -383,8 +474,9 @@ fun AnimationPanel(clip: Clip, onApply: (JSONObject) -> Unit, onClose: () -> Uni
                     val label = if (kind == null) stringResource(R.string.phoneCommon_none) else moveLabel(kind)
                     ChoiceChip(
                         label,
-                        selected = (shown == kind),
+                        selected = (chosen == null && shown == kind),
                         onClick = {
+                            chosen = null
                             shown = kind
                             send()
                         },
@@ -399,20 +491,51 @@ fun AnimationPanel(clip: Clip, onApply: (JSONObject) -> Unit, onClose: () -> Uni
                 horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
             ) {
                 for (combo in COMBOS) {
-                    ChoiceChip(stringResource(combo.name), selected = kinds[Phase.Enter] == combo.enter && kinds[Phase.Exit] == combo.exit, onClick = {
+                    ChoiceChip(stringResource(combo.name), selected = chosen == null && kinds[Phase.Enter] == combo.enter && kinds[Phase.Exit] == combo.exit, onClick = {
+                        chosen = null
                         applyCombo(combo)
                     })
                 }
             }
+            PanelLabel(stringResource(R.string.phoneClipLook_creative))
+            Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                for (each in KeyScope.entries) {
+                    ChoiceChip(scopeLabel(each), scope == each, onClick = { scope = each })
+                }
+            }
+            for (row in KEY_PRESETS.chunked(3)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs), modifier = Modifier.padding(vertical = 2.dp)) {
+                    for (preset in row) {
+                        ChoiceChip(stringResource(preset.label), chosen === preset, onClick = { applyPreset(preset) })
+                    }
+                }
+            }
+            Text(
+                stringResource(R.string.phoneClipLook_keyHint),
+                style = ConcatType.caption,
+                color = ConcatColors.fgDim,
+                modifier = Modifier.padding(top = 2.dp, bottom = 4.dp),
+            )
+            if (keyed) {
+                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                    ChoiceChip(stringResource(R.string.phoneClipLook_keyClear), false, onClick = {
+                        chosen = null
+                        onClearKeys()
+                    })
+                }
+            }
         }
-        if (shown != null) {
+        if (shown != null || chosen != null) {
             ValueSlider(
                 stringResource(if (phase == Phase.Loop) R.string.phoneClipLook_oneLap else R.string.motion_length),
                 length.coerceAtMost(most),
                 0.1f..most,
                 { "%.1fs".format(it) },
                 onChange = { length = it },
-                onDone = ::send,
+                onDone = {
+                    val preset = chosen
+                    if (preset != null) applyPreset(preset) else send()
+                },
             )
         }
     }

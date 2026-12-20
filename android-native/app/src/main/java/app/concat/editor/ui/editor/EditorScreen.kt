@@ -360,7 +360,17 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                                 Panel.Fade -> selected?.let { FadePanel(it, model::setFades, close) }
                                 Panel.Crop -> selected?.let { CropPanel(it, { patch -> model.setLook(R.string.clipInspector_crop, patch) }, close) }
                                 Panel.Mask -> selected?.let { MaskPanel(it, { patch -> model.setLook(R.string.mask_title, patch) }, close) }
-                                Panel.Animation -> selected?.let { AnimationPanel(it, { patch -> model.setLook(R.string.phoneClipLook_animation, patch) }, close) }
+                                Panel.Animation -> selected?.let { clip ->
+                                    AnimationPanel(
+                                        clip,
+                                        { patch -> model.setLook(R.string.phoneClipLook_animation, patch) },
+                                        { preset, enter, exit, seconds, motion ->
+                                            model.applyKeyMotion(preset, enter, exit, seconds, motion)
+                                        },
+                                        { model.clearKeyMotion(clip.id) },
+                                        close,
+                                    )
+                                }
                                 Panel.TextNew -> TextPanel(null, { c, s, col, wt -> model.saveText(null, c, s, col, wt) }, close)
                                 Panel.TextEdit -> selected?.let { clip ->
                                     TextPanel(

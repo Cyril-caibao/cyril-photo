@@ -2237,5 +2237,21 @@
   "phoneClipLook.comboRise": "上升入场·下沉出场",
   "phoneClipLook.textTitle": "文字动画",
   "imageEditor.sticker.flipH": "水平翻转",
-  "imageEditor.sticker.flipV": "垂直翻转"
+  "imageEditor.sticker.flipV": "垂直翻转",
+  "phoneClipLook.creative": "创意动效",
+  "phoneClipLook.keyBoth": "双向",
+  "phoneClipLook.keyClear": "清除关键帧",
+  "phoneClipLook.keyHint": "用关键帧实现：出场就是入场倒放。套用会替换这一段原有的命名动效。",
+  "phoneClipLook.keyGlass": "玻璃碎片",
+  "phoneClipLook.keyShatter": "破碎重组",
+  "phoneClipLook.keyStitch": "拼接缝合",
+  "phoneClipLook.keyCurtain": "光条拉开",
+  "phoneClipLook.keyCard": "翻卡",
+  "phoneClipLook.keySqueeze": "字距收紧",
+  "phoneClipLook.keyBounce": "弹跳落定",
+  "phoneClipLook.keyPendulum": "钟摆",
+  "phoneClipLook.keyMagnet": "磁吸",
+  "phoneClipLook.keyGlitch": "电流故障",
+  "phoneClipLook.keyStamp": "盖章落下",
+  "phoneClipLook.keySpiral": "螺旋飘入"
 }

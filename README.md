@@ -2,7 +2,7 @@
 
 Android 原生图片编辑器 + 图像工具箱。基于 [jub0t/Concat](https://github.com/jub0t/Concat)（Rust 引擎 + Kotlin/Compose 前端，AGPL-3.0-or-later）改造，在保留引擎能力的前提下，把 Krita（Android）、Image Toolbox、PhotoCraft 三款软件的主要功能移植进同一套界面，并做全量简体中文本地化。
 
-- 当前版本：**0.9.8**（versionCode 16779908）
+- 当前版本：**0.9.9**（versionCode 16779909）
 - 目标平台：Android 8.0+（arm64-v8a）
 - 应用包名：`app.concat.editor.cyrilphoto`
 
@@ -10,7 +10,7 @@ Android 原生图片编辑器 + 图像工具箱。基于 [jub0t/Concat](https://
 
 安装包在 [Releases](https://github.com/Cyril-caibao/cyril-photo/releases/latest) 页面：
 
-- `CyrilPhoto-0.9.8-arm64-release.apk`（205 MB，arm64-v8a，Android 8.0+）
+- `CyrilPhoto-0.9.9-arm64-release.apk`（205 MB，arm64-v8a，Android 8.0+）
 - `ggml-base.bin`（148 MB，可选，离线语音模型，自行构建时需要）
 
 源码就是本仓库 `main` 分支，克隆即可。
@@ -52,6 +52,7 @@ Android 原生图片编辑器 + 图像工具箱。基于 [jub0t/Concat](https://
 
 - 文字/图片片段可加 14 种入场、14 种出场与 9 种循环动效（淡入、左右上下滑动、缩放推拉、弹出、坠落、升起、旋转、翻转、摇摆、挤压、脉动、心跳、漂浮、抖动、闪烁、呼吸等）
 - 面板分“入场 / 出场 / 循环”三页网格，6 组常用组合一键套用，附实时动效预览与时长调节
+- **12 组创意动效**（关键帧实现，出场即入场倒放）：玻璃碎片、破碎重组、拼接缝合、光条拉开、翻卡、字距收紧、弹跳落定、钟摆、磁吸、电流故障、盖章落下、螺旋飘入；可按“入场 / 出场 / 双向”套用
 
 **AI**
 

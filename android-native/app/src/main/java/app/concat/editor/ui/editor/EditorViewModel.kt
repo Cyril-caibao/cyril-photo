@@ -528,6 +528,40 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         change(t(label)) { apply(Commands.updateClip(clip.id, patch)) }
     }
 
+    /**
+     * A creative score on the selected clip: the named move of whichever half
+     * it takes over is dropped in the same step ([motion] is what is left),
+     * the numbers it writes are cleared, then the entrance and/or the reversed
+     * exit laid down. One undo takes the lot back.
+     */
+    fun applyKeyMotion(preset: KeyPreset, enter: Boolean, exit: Boolean, seconds: Float, motion: JSONObject?) {
+        val clip = selectedClip() ?: return
+        val share = keyShare(seconds.toDouble(), clip.duration)
+        change(t(R.string.phoneClipLook_animation)) {
+            val ops = mutableListOf(Commands.updateClip(clip.id, JSONObject().put("motion", motion ?: JSONObject.NULL)))
+            for (property in preset.properties) ops += Commands.clearClipKeys(clip.id, property)
+            if (enter) {
+                for (key in preset.placed(share, reverse = false, atEnd = false)) {
+                    ops += Commands.setClipKey(clip.id, key.property, key.at, key.value, key.ease)
+                }
+            }
+            if (exit) {
+                for (key in preset.placed(share, reverse = true, atEnd = true)) {
+                    ops += Commands.setClipKey(clip.id, key.property, key.at, key.value, key.ease)
+                }
+            }
+            apply(Commands.batch(ops))
+        }
+    }
+
+    /** Every key off the clip's placable numbers: back to a still clip. */
+    fun clearKeyMotion(clipId: String) {
+        val clip = _ui.value.view?.clip(clipId) ?: return
+        change(t(R.string.phoneClipLook_keyClear)) {
+            apply(Commands.batch(clip.keys.keys.map { Commands.clearClipKeys(clipId, it) }))
+        }
+    }
+
     fun toggleMute() {
         val clip = selectedClip() ?: return
         change(t(if (clip.muted) R.string.phoneEditor_unmute else R.string.studio_mute)) { apply(Commands.updateClip(clip.id, JSONObject().put("muted", !clip.muted))) }

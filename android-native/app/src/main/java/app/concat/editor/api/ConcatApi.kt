@@ -360,12 +360,22 @@ object Commands {
         op("setClipTransform").put("clipId", clipId).put("scale", scale).put("offsetX", offsetX)
             .put("offsetY", offsetY).put("rotation", rotation)
 
-    /** One key on one property ("scale", "offsetX", "offsetY", "rotation", "opacity", "volume"), [at] 0..1 into the clip. */
-    fun setClipKey(clipId: String, property: String, at: Double, value: Double) =
-        op("setClipKey").put("clipId", clipId).put("property", property).put("at", at).put("value", value)
+    /**
+     * One key on one property ("scale", "offsetX", "offsetY", "rotation", "stretchX", "stretchY",
+     * "opacity", "volume"), [at] 0..1 into the clip. [ease] is the timing function leaving this key,
+     * a cubic bezier's two control points as `[x1, y1, x2, y2]`; linear when left out.
+     */
+    fun setClipKey(clipId: String, property: String, at: Double, value: Double, ease: List<Double>? = null) =
+        op("setClipKey").put("clipId", clipId).put("property", property).put("at", at).put("value", value).apply {
+            if (ease != null && ease.size == 4) put("ease", JSONArray().apply { ease.forEach { put(it) } })
+        }
 
     fun clearClipKey(clipId: String, property: String, at: Double) =
         op("clearClipKey").put("clipId", clipId).put("property", property).put("at", at)
+
+    /** Every key of one property off: what a fresh animation over a keyed clip starts from. */
+    fun clearClipKeys(clipId: String, property: String) =
+        op("clearClipKeys").put("clipId", clipId).put("property", property)
 
     /** What fills the frame behind the lowest picture: `{"kind":"none"}`, `{"kind":"blur","amount":..}`, `{"kind":"color","color":"#rrggbb"}`. */
     fun setTimelineBackground(timelineId: String, background: JSONObject) =
