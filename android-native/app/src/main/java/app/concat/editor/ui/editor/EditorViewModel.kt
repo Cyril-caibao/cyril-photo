@@ -562,6 +562,169 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
         }
     }
 
+    /**
+     * A wipe on the selected clip ([WIPE_PRESETS]): a mask that slides or
+     * grows across the clip on keys, which is what actually moves a title
+     * (stretch keys do not). A light-bar wipe also lays a thin bright bar
+     * clip over the clip, following the same edge: the bar is added in the
+     * mask's step and its keys ride in a second batch, since its id is only
+     * known once it exists.
+     */
+    fun applyWipe(preset: WipePreset, enter: Boolean, exit: Boolean, seconds: Float) {
+        val clip = selectedClip() ?: return
+        if (!enter && !exit) return
+        val view = _ui.value.view ?: return
+        val share = keyShare(seconds.toDouble(), clip.duration)
+        val aspect = view.width.toDouble() / view.height.coerceAtLeast(1)
+        val patch = JSONObject().put("masks", wipeMasks(preset.edge, enter, exit, share, aspect))
+        change(t(R.string.phoneClipLook_animation)) {
+            if (!preset.bar) {
+                apply(Commands.updateClip(clip.id, patch))
+            } else {
+                var after = apply(
+                    Commands.batch(
+                        listOf(
+                            Commands.addShapeClip(clip.start, lightBarStyle(preset.edge, aspect), t(R.string.phoneClipLook_wipeBarName), clip.duration),
+                            Commands.updateClip(clip.id, patch),
+                        ),
+                    ),
+                )
+                val bar = after.createdId
+                if (bar != null) {
+                    val keys = lightBarKeys(preset.edge, enter, exit, share)
+                        .map { Commands.setClipKey(bar, it.property, it.at, it.value, it.ease) }
+                    if (keys.isNotEmpty()) after = apply(Commands.batch(keys))
+                }
+                after
+            }
+        }
+    }
+
+    /**
+     * Real glass on the selected clip ([shatterShards]): the clip is copied
+     * into a shard per piece of a cracked pane, on lanes of its own, each
+     * copy cut to its polygon by intersecting line masks and keyed to fly
+     * apart (exit), gather back (enter) or both. Two undo steps: the copies,
+     * then their masks and keys (their ids are only known once they exist).
+     */
+    fun applyShatter(enter: Boolean, exit: Boolean, seconds: Float) {
+        val clip = selectedClip() ?: return
+        val view = _ui.value.view ?: return
+        if (!enter && !exit) return
+        if (clip.kind != ClipKind.Text && clip.kind != ClipKind.Shape && clip.kind != ClipKind.Image) {
+            say(t(R.string.phoneClipLook_shatterFail))
+            return
+        }
+        val aspect = view.width.toDouble() / view.height.coerceAtLeast(1)
+        val share = keyShare(seconds.toDouble(), clip.duration)
+        val shards = shatterShards(aspect, shardSeed(clip.id))
+        val rest = FxRest(clip.offsetX, clip.offsetY, clip.rotation, clip.scale, clip.opacity)
+        change(t(R.string.phoneClipLook_shatter)) {
+            val known = view.clips.map { it.id }.toSet()
+            val copies = shards.size - 1
+            var after = apply(Commands.batch(List(copies) { Commands.duplicateClips(listOf(clip.id)) }))
+            val fresh = after.clips.filter { it.id !in known }.sortedBy { it.start }
+            // The clip itself is the first shard; the copies are the rest.
+            val targets = listOf(clip.id) + fresh.map { it.id }
+            val ops = mutableListOf<JSONObject>()
+            for (id in targets.drop(1)) ops += Commands.moveClipsToNewTrack(listOf(id to clip.start), bottom = false)
+            ops += Commands.updateClip(
+                clip.id,
+                JSONObject().put("masks", shardMasks(shards[0], aspect)).put("motion", withoutMotion(clip.motion, enter, exit) ?: JSONObject.NULL),
+            )
+            // The clip itself is the anchor shard: still at rest, it stands in
+            // for the whole sheet while the pieces are away and fades to let them show.
+            for (property in listOf("offsetX", "offsetY", "rotation", "scale", "opacity")) ops += Commands.clearClipKeys(clip.id, property)
+            for (k in anchorOpacityKeys(rest, enter, exit, share)) ops += Commands.setClipKey(clip.id, k.property, k.at, k.value, k.ease)
+            for (j in 1 until targets.size) {
+                val id = targets[j]
+                ops += Commands.updateClip(id, JSONObject().put("masks", shardMasks(shards[j], aspect)).put("motion", JSONObject.NULL))
+                for (property in listOf("offsetX", "offsetY", "rotation", "scale", "opacity")) ops += Commands.clearClipKeys(id, property)
+                for (k in shardKeys(shards[j], rest, aspect, enter, exit, share)) ops += Commands.setClipKey(id, k.property, k.at, k.value, k.ease)
+            }
+            after = apply(Commands.batch(ops))
+            after
+        }
+    }
+
+    /** A clip's entrance/exit motion with the halves [enter]/[exit] take over left out; null when nothing is left. */
+    private fun withoutMotion(motion: JSONObject?, enter: Boolean, exit: Boolean): JSONObject? {
+        if (motion == null) return null
+        val out = JSONObject()
+        for (key in motion.keys()) {
+            if (key == "in" && enter) continue
+            if (key == "out" && exit) continue
+            out.put(key, motion.get(key))
+        }
+        return if (out.length() == 0) null else out
+    }
+
+    /** How long a clip laid down at the playhead runs: to the end of what is there, or a few seconds on an empty spot. */
+    private fun clipLengthAtPlayhead(view: ProjectView): Double {
+        val at = _ui.value.position
+        return if (view.duration > at + 0.4) view.duration - at else 4.0
+    }
+
+    /** A sheet of one colour over the frame at the playhead ("幕布"), a shape clip like any other to trim, move and fade. */
+    fun addCurtain(hex: String) {
+        val view = _ui.value.view ?: return
+        val aspect = view.width.toDouble() / view.height.coerceAtLeast(1)
+        val start = _ui.value.position
+        val length = clipLengthAtPlayhead(view)
+        change(t(R.string.phoneClipLook_curtainAdd)) {
+            val after = apply(Commands.addShapeClip(start, curtainStyle(aspect, hex), t(R.string.phoneClipLook_curtainName), length))
+            after.createdId?.let { id -> _ui.update { it.copy(selected = id) } }
+            after
+        }
+    }
+
+    /**
+     * A chart at the playhead ([planChart]): bars, a pie or a line drawn
+     * out of shape and title clips, every piece keyed to unfold from the
+     * clip's first frame to its data's height or share. Two undo steps:
+     * the clips, then their placement, masks and keys.
+     */
+    fun addChart(kind: ChartKind, data: List<ChartPoint>, seconds: Float) {
+        val view = _ui.value.view ?: return
+        val capped = data.take(chartCapacity(kind))
+        if (capped.isEmpty()) {
+            say(t(R.string.phoneClipLook_chartBad))
+            return
+        }
+        val aspect = view.width.toDouble() / view.height.coerceAtLeast(1)
+        val start = _ui.value.position
+        val length = clipLengthAtPlayhead(view)
+        val share = keyShare(seconds.toDouble(), length).coerceIn(0.08, 0.6)
+        val plan = planChart(kind, capped, aspect, share)
+        change(t(R.string.phoneClipLook_chart)) {
+            val known = view.clips.map { it.id }.toSet()
+            val adds = plan.items.map { item ->
+                if (item.shape) Commands.addShapeClip(start, item.style, item.name, length)
+                else Commands.addTextClip(start, item.style, length)
+            }
+            var after = apply(Commands.batch(adds))
+            val fresh = after.clips.filter { it.id !in known }
+            val taken = mutableSetOf<String>()
+            val ops = mutableListOf<JSONObject>()
+            for (item in plan.items) {
+                val clip = fresh.firstOrNull { c ->
+                    c.id !in taken && c.name == item.name && if (item.shape) {
+                        c.kind == ClipKind.Shape
+                    } else {
+                        c.kind == ClipKind.Text &&
+                            kotlin.math.abs((c.text?.optDouble("fontSize", -1.0) ?: -1.0) - (item.textSize ?: -2.0)) < 1e-6
+                    }
+                } ?: continue
+                taken += clip.id
+                ops += Commands.setClipTransform(clip.id, 1.0, item.offsetX, item.offsetY, item.rotation)
+                item.masks?.let { ops += Commands.updateClip(clip.id, JSONObject().put("masks", it)) }
+                for (k in item.keys) ops += Commands.setClipKey(clip.id, k.property, k.at, k.value, k.ease)
+            }
+            if (ops.isNotEmpty()) after = apply(Commands.batch(ops))
+            after
+        }
+    }
+
     fun toggleMute() {
         val clip = selectedClip() ?: return
         change(t(if (clip.muted) R.string.phoneEditor_unmute else R.string.studio_mute)) { apply(Commands.updateClip(clip.id, JSONObject().put("muted", !clip.muted))) }

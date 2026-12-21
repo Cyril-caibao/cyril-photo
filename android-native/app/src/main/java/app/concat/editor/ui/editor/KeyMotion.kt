@@ -39,6 +39,9 @@ data class KeyPreset(
     /** The numbers this preset writes, so a new one starts from a clean slate. */
     val properties: Set<String> get() = keys.mapTo(LinkedHashSet()) { it.property }
 
+    /** Whether the score leans on stretch keys, which the engine drops on a title. */
+    val needsStretch: Boolean get() = properties.any { it == "stretchX" || it == "stretchY" }
+
     /**
      * The keys as they land on a clip: [share] of the clip long, at its start
      * when [atEnd] is false and at its end when it is true; [reverse] runs the
@@ -88,39 +91,15 @@ private val HOLD = listOf(0.0, 0.0, 1.0, 1.0)
 
 /**
  * The creative entrances, after the families motion designers reach for most:
- * shattered type reassembling, card wipes, tracking squeezes, damped swings,
- * bounce landings, electric glitch and a stamp coming down.
+ * stitched halves, card turns, tracking squeezes, damped swings, bounce
+ * landings, electric glitch and a stamp coming down.
+ *
+ * Presets that lean on stretch keys move a picture or a shape but do nothing
+ * to a title (the engine holds a title's glyphs to their shape); the panel
+ * leaves those out for a title and offers the mask wipes of [WIPE_PRESETS]
+ * and the real glass of [shatterShards] instead.
  */
 val KEY_PRESETS: List<KeyPreset> = listOf(
-    // Fragments snap together, then shiver once and settle.
-    KeyPreset(
-        R.string.phoneClipLook_keyGlass,
-        listOf(
-            KeyPoint("scale", 0.0, 0.38, BACK), KeyPoint("scale", 0.22, 1.06, OUT),
-            KeyPoint("scale", 0.45, 0.97, OUT), KeyPoint("scale", 0.7, 1.0, OUT), KeyPoint("scale", 1.0, 1.0),
-            KeyPoint("rotation", 0.0, -18.0, BACK), KeyPoint("rotation", 0.3, 4.0, OUT),
-            KeyPoint("rotation", 0.55, -1.6, OUT), KeyPoint("rotation", 0.8, 0.0, OUT), KeyPoint("rotation", 1.0, 0.0),
-            KeyPoint("opacity", 0.0, 0.0, HOLD), KeyPoint("opacity", 0.18, 1.0, OUT), KeyPoint("opacity", 1.0, 1.0),
-            KeyPoint("offsetX", 0.0, -0.055, BACK), KeyPoint("offsetX", 0.28, 0.012, OUT),
-            KeyPoint("offsetX", 0.45, -0.008, OUT), KeyPoint("offsetX", 0.62, 0.004, OUT), KeyPoint("offsetX", 1.0, 0.0),
-            KeyPoint("offsetY", 0.0, 0.045, BACK), KeyPoint("offsetY", 0.3, -0.01, OUT),
-            KeyPoint("offsetY", 0.55, 0.005, OUT), KeyPoint("offsetY", 1.0, 0.0),
-        ),
-    ),
-    // The same idea louder: type flies in from further off, spinning.
-    KeyPreset(
-        R.string.phoneClipLook_keyShatter,
-        listOf(
-            KeyPoint("scale", 0.0, 0.12, BACK), KeyPoint("scale", 0.18, 1.14, OUT),
-            KeyPoint("scale", 0.4, 0.94, OUT), KeyPoint("scale", 0.65, 1.0, OUT), KeyPoint("scale", 1.0, 1.0),
-            KeyPoint("rotation", 0.0, 62.0, BACK), KeyPoint("rotation", 0.35, -8.0, OUT),
-            KeyPoint("rotation", 0.6, 3.0, OUT), KeyPoint("rotation", 0.85, 0.0, OUT), KeyPoint("rotation", 1.0, 0.0),
-            KeyPoint("opacity", 0.0, 0.0, HOLD), KeyPoint("opacity", 0.3, 1.0, OUT), KeyPoint("opacity", 1.0, 1.0),
-            KeyPoint("offsetX", 0.0, -0.12, BACK), KeyPoint("offsetX", 0.3, 0.02, OUT),
-            KeyPoint("offsetX", 0.6, -0.006, OUT), KeyPoint("offsetX", 1.0, 0.0),
-            KeyPoint("offsetY", 0.0, 0.1, BACK), KeyPoint("offsetY", 0.34, -0.014, OUT), KeyPoint("offsetY", 1.0, 0.0),
-        ),
-    ),
     // Two halves sewn together: flattened, opened, a seam pop, then even.
     KeyPreset(
         R.string.phoneClipLook_keyStitch,

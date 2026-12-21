@@ -18,7 +18,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.drawWithContent
+import app.concat.editor.api.ClipKind
+import kotlin.math.hypot
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -362,6 +372,97 @@ private val PresetRest = Pose()
  * by name for each, and how long it takes. All three empty takes the
  * animation off.
  */
+/**
+ * A wipe as it will look: the sample title cut by a moving edge - a
+ * straight line for the light-bar wipes, a growing circle or star for the
+ * shape ones - with the bright bar riding the edge on the directional
+ * wipes, and the entrance, a hold and the exit played as one lap.
+ */
+@Composable
+private fun WipePreview(edge: WipeEdge, scope: KeyScope, seconds: Float) {
+    val lap = (seconds.coerceIn(0.15f, 3f) * 2f + 0.6f) * 1000f
+    val transition = rememberInfiniteTransition(label = "wipePreview")
+    val t by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(lap.toInt().coerceAtLeast(500), easing = LinearEasing)),
+        label = "wipeT",
+    )
+    // How much of the title is showing right now, 0..1.
+    fun easeOut(x: Float) = 1f - (1f - x.coerceIn(0f, 1f)).let { it * it * it }
+    fun easeIn(x: Float) = x.coerceIn(0f, 1f).let { it * it * it }
+    val shown = when {
+        scope == KeyScope.Exit -> if (t < 0.6f) 1f else 1f - easeIn((t - 0.6f) / 0.38f)
+        t < 0.42f -> easeOut(t / 0.42f)
+        t < 0.6f -> 1f
+        else -> 1f - easeIn((t - 0.6f) / 0.38f)
+    }.coerceIn(0f, 1f)
+    Box(
+        Modifier.fillMaxWidth().height(84.dp).clip(RoundedCornerShape(10.dp)).background(ConcatColors.well),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier.fillMaxSize().drawWithContent {
+                val w = size.width
+                val h = size.height
+                val p = shown
+                // Where the edge sits, 0..1 across the frame in its own direction.
+                val at = when (edge) {
+                    WipeEdge.Rtl, WipeEdge.Btt -> 1f - p
+                    else -> p
+                }
+                when (edge) {
+                    WipeEdge.Ltr -> clipRect(0f, 0f, w * p, h) { this@drawWithContent.drawContent() }
+                    WipeEdge.Rtl -> clipRect(w * (1f - p), 0f, w, h) { this@drawWithContent.drawContent() }
+                    WipeEdge.Ttb -> clipRect(0f, 0f, w, h * p) { this@drawWithContent.drawContent() }
+                    WipeEdge.Btt -> clipRect(0f, h * (1f - p), w, h) { this@drawWithContent.drawContent() }
+                    WipeEdge.Split -> clipRect(w * (0.5f - p * 0.5f), 0f, w * (0.5f + p * 0.5f), h) { this@drawWithContent.drawContent() }
+                    else -> {
+                        // Circle, star or heart: the shape opening about the middle.
+                        val r = p * hypot(w, h) * 0.55f
+                        val path = Path()
+                        when (edge) {
+                            WipeEdge.Star -> {
+                                for (i in 0 until 10) {
+                                    val rad = if (i % 2 == 0) r else r * 0.45f
+                                    val a = (-90.0 + i * 36.0) * Math.PI / 180.0
+                                    val x = w / 2f + (rad * Math.cos(a)).toFloat()
+                                    val y = h / 2f + (rad * Math.sin(a)).toFloat()
+                                    if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                                }
+                                path.close()
+                            }
+                            WipeEdge.Heart -> {
+                                path.moveTo(w / 2f, h / 2f + r * 0.7f)
+                                path.cubicTo(w / 2f - r * 1.4f, h / 2f - r * 0.1f, w / 2f - r * 0.55f, h / 2f - r * 0.95f, w / 2f, h / 2f - r * 0.35f)
+                                path.cubicTo(w / 2f + r * 0.55f, h / 2f - r * 0.95f, w / 2f + r * 1.4f, h / 2f - r * 0.1f, w / 2f, h / 2f + r * 0.7f)
+                                path.close()
+                            }
+                            else -> path.addOval(androidx.compose.ui.geometry.Rect(w / 2f - r, h / 2f - r, w / 2f + r, h / 2f + r))
+                        }
+                        clipPath(path) { this@drawWithContent.drawContent() }
+                    }
+                }
+                // The bar that sweeps, on the directional wipes.
+                if (edge == WipeEdge.Ltr || edge == WipeEdge.Rtl || edge == WipeEdge.Ttb || edge == WipeEdge.Btt) {
+                    val on = scope != KeyScope.Enter && t >= 0.6f && t < 0.98f || scope != KeyScope.Exit && t < 0.42f
+                    if (on) {
+                        if (edge == WipeEdge.Ltr || edge == WipeEdge.Rtl) {
+                            drawRect(Color.White.copy(alpha = 0.9f), Offset(w * at - 1.5f, 0f), Size(3f, h))
+                        } else {
+                            drawRect(Color.White.copy(alpha = 0.9f), Offset(0f, h * at - 1.5f), Size(w, 3f))
+                        }
+                    }
+                }
+            },
+        ) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(stringResource(R.string.phoneClipLook_animation), color = ConcatColors.accent, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
 /** How far a creative score reaches: the entrance, the exit, or both. */
 private enum class KeyScope(@StringRes val title: Int) {
     Enter(R.string.motion_in),
@@ -390,6 +491,8 @@ fun AnimationPanel(
     onApply: (JSONObject) -> Unit,
     onApplyKeys: (KeyPreset, Boolean, Boolean, Float, JSONObject?) -> Unit,
     onClearKeys: () -> Unit,
+    onApplyWipe: (WipePreset, Boolean, Boolean, Float) -> Unit = { _, _, _, _ -> },
+    onShatter: (Boolean, Boolean, Float) -> Unit = { _, _, _ -> },
     onClose: () -> Unit,
 ) {
     var phase by remember(clip.id) { mutableStateOf(Phase.Enter) }
@@ -404,7 +507,12 @@ fun AnimationPanel(
     var length by remember(clip.id) { mutableFloatStateOf(seconds.getValue(Phase.Enter)) }
     var scope by remember(clip.id) { mutableStateOf(KeyScope.Both) }
     var chosen by remember(clip.id) { mutableStateOf<KeyPreset?>(null) }
+    var chosenWipe by remember(clip.id) { mutableStateOf<WipePreset?>(null) }
     val keyed = clip.keys.isNotEmpty()
+    // Stretch keys do nothing to a title, so the presets that lean on them
+    // are only offered where they can be seen to work (pictures and shapes).
+    val presetsHere = if (clip.kind == ClipKind.Text) KEY_PRESETS.filterNot { it.needsStretch } else KEY_PRESETS
+    val canvas = clip.kind == ClipKind.Text || clip.kind == ClipKind.Shape || clip.kind == ClipKind.Image
 
     /** The motion left once [hitEnter]/[hitExit] are taken over by keys: the loop, and the other half. */
     fun motionWithout(hitEnter: Boolean, hitExit: Boolean): JSONObject? {
@@ -448,7 +556,19 @@ fun AnimationPanel(
         if (hitEnter) kinds[Phase.Enter] = null
         if (hitExit) kinds[Phase.Exit] = null
         chosen = preset
+        chosenWipe = null
         onApplyKeys(preset, hitEnter, hitExit, length.coerceAtLeast(0.15f), motionWithout(hitEnter, hitExit))
+    }
+
+    /** A wipe takes over whichever halves the scope names, as its mask rides those ends of the clip. */
+    fun applyWipe(preset: WipePreset) {
+        val hitEnter = scope != KeyScope.Exit
+        val hitExit = scope != KeyScope.Enter
+        if (hitEnter) kinds[Phase.Enter] = null
+        if (hitExit) kinds[Phase.Exit] = null
+        chosen = null
+        chosenWipe = preset
+        onApplyWipe(preset, hitEnter, hitExit, length.coerceAtLeast(0.15f))
     }
 
     // An entrance and an exit share the clip; each may take up to half of it.
@@ -457,7 +577,12 @@ fun AnimationPanel(
     ToolPanel(stringResource(R.string.phoneClipLook_animation), onClose = onClose, onConfirm = onClose) {
         PanelLabel(stringResource(R.string.phoneClipLook_livePreview))
         val preview = chosen
-        if (preview != null) KeyMotionPreview(preview, scope, length) else MotionPreview(shown, phase, length)
+        val previewWipe = chosenWipe
+        when {
+            previewWipe != null -> WipePreview(previewWipe.edge, scope, length)
+            preview != null -> KeyMotionPreview(preview, scope, length)
+            else -> MotionPreview(shown, phase, length)
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
             for (each in Phase.entries) {
                 ChoiceChip(stringResource(each.title) + if (kinds[each] != null) " •" else "", phase == each, onClick = {
@@ -474,9 +599,10 @@ fun AnimationPanel(
                     val label = if (kind == null) stringResource(R.string.phoneCommon_none) else moveLabel(kind)
                     ChoiceChip(
                         label,
-                        selected = (chosen == null && shown == kind),
+                        selected = (chosen == null && chosenWipe == null && shown == kind),
                         onClick = {
                             chosen = null
+                            chosenWipe = null
                             shown = kind
                             send()
                         },
@@ -491,8 +617,9 @@ fun AnimationPanel(
                 horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
             ) {
                 for (combo in COMBOS) {
-                    ChoiceChip(stringResource(combo.name), selected = chosen == null && kinds[Phase.Enter] == combo.enter && kinds[Phase.Exit] == combo.exit, onClick = {
+                    ChoiceChip(stringResource(combo.name), selected = chosen == null && chosenWipe == null && kinds[Phase.Enter] == combo.enter && kinds[Phase.Exit] == combo.exit, onClick = {
                         chosen = null
+                        chosenWipe = null
                         applyCombo(combo)
                     })
                 }
@@ -503,7 +630,7 @@ fun AnimationPanel(
                     ChoiceChip(scopeLabel(each), scope == each, onClick = { scope = each })
                 }
             }
-            for (row in KEY_PRESETS.chunked(3)) {
+            for (row in presetsHere.chunked(3)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs), modifier = Modifier.padding(vertical = 2.dp)) {
                     for (preset in row) {
                         ChoiceChip(stringResource(preset.label), chosen === preset, onClick = { applyPreset(preset) })
@@ -516,16 +643,47 @@ fun AnimationPanel(
                 color = ConcatColors.fgDim,
                 modifier = Modifier.padding(top = 2.dp, bottom = 4.dp),
             )
+            PanelLabel(stringResource(R.string.phoneClipLook_wipeTitle))
+            for (row in WIPE_PRESETS.chunked(3)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs), modifier = Modifier.padding(vertical = 2.dp)) {
+                    for (wipe in row) {
+                        ChoiceChip(stringResource(wipe.label), chosenWipe === wipe, onClick = { applyWipe(wipe) })
+                    }
+                }
+            }
+            Text(
+                stringResource(R.string.phoneClipLook_wipeHint),
+                style = ConcatType.caption,
+                color = ConcatColors.fgDim,
+                modifier = Modifier.padding(top = 2.dp, bottom = 4.dp),
+            )
+            if (canvas) {
+                PanelLabel(stringResource(R.string.phoneClipLook_shatter))
+                Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs), modifier = Modifier.padding(vertical = 2.dp)) {
+                    ChoiceChip(stringResource(R.string.phoneClipLook_shatter), false, onClick = {
+                        chosen = null
+                        chosenWipe = null
+                        onShatter(scope != KeyScope.Exit, scope != KeyScope.Enter, length.coerceAtLeast(0.15f))
+                    })
+                }
+                Text(
+                    stringResource(R.string.phoneClipLook_shatterHint),
+                    style = ConcatType.caption,
+                    color = ConcatColors.fgDim,
+                    modifier = Modifier.padding(top = 2.dp, bottom = 4.dp),
+                )
+            }
             if (keyed) {
                 Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
                     ChoiceChip(stringResource(R.string.phoneClipLook_keyClear), false, onClick = {
                         chosen = null
+                        chosenWipe = null
                         onClearKeys()
                     })
                 }
             }
         }
-        if (shown != null || chosen != null) {
+        if (shown != null || chosen != null || chosenWipe != null) {
             ValueSlider(
                 stringResource(if (phase == Phase.Loop) R.string.phoneClipLook_oneLap else R.string.motion_length),
                 length.coerceAtMost(most),
@@ -534,7 +692,12 @@ fun AnimationPanel(
                 onChange = { length = it },
                 onDone = {
                     val preset = chosen
-                    if (preset != null) applyPreset(preset) else send()
+                    val wipe = chosenWipe
+                    when {
+                        wipe != null -> applyWipe(wipe)
+                        preset != null -> applyPreset(preset)
+                        else -> send()
+                    }
                 },
             )
         }

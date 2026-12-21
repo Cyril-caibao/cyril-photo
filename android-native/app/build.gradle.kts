@@ -57,8 +57,8 @@ android {
         // CyrilPhoto 0.6.0 completes PhotoCraft-style curves (endpoint input clipping,
         // corner/spline, pencil mode, presets, input/output fields), Levels Auto with
         // histogram, six Hue/Saturation ranges, layer transforms, and WebP export.
-        versionCode = 16779909
-        versionName = "0.9.9"
+        versionCode = 16779910
+        versionName = "0.9.10"
         ndk { abiFilters += abis }
         buildConfigField("boolean", "ENGINE_BINDINGS", hasEngineBindings.toString())
         // CI's emulator build only (-Psmoke=true): exports a pushed clip on

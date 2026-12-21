@@ -1,5 +1,6 @@
-CyrilPhoto 0.9.9 源码包
-=======================
+CyrilPhoto 0.9.10 源码包
+========================
+
 
 基于 jub0t/Concat（AGPL-3.0-or-later）改造的 Android 图片编辑/工具箱工程。
 包内目录：
@@ -50,6 +51,24 @@ CyrilPhoto 0.9.9 源码包
   - 0.9.7 应用图标背景：
     1) 应要求把图标从透明底改为白底：把 emblem-clean_1024.png（透明底黑色线稿）合成到纯白画布后再用 LANCZOS 生成 mdpi 48 / hdpi 72 / xhdpi 96 / xxhdpi 144 / xxxhdpi 192 五档 `mipmap-*/ic_launcher.png`，图形位置与外框比例保持不变，仅底色由透明变白。
     2) AndroidManifest 的 android:icon 仍指向 @mipmap/ic_launcher；未引入自适应图标（无 mipmap-anydpi-v26），由启动器按传统图标加圆角遮罩。
+  - 0.9.10 文字动效三项重做 + 幕布 + 动态图表（均未改 Rust 引擎，全部落在 Kotlin 侧，预览/导出走引擎同一路径）：
+    1) 遮罩擦除动效（WipeFx.kt / WIPE_PRESETS 8 项）：引擎对文字 clip 会丢弃 stretchX/stretchY 键（字形保持原比例），0.9.9 的「玻璃碎片 / 破碎重组 / 光条拉开」加在文字上没有任何效果，这就是「字体的玻璃破碎效果很不像」和「上传的动态 PNG 没实现」的根因。本轮改为写 **遮罩（mask）关键帧**：引擎的标题/形状画布渲染会按 `masks` 裁剪（预览与导出同一条路径），mask 的 x / y / width / height / scale / rotation 均可挂 keys（绝对量、带每段 cubic-bezier 缓动）。
+       - 方向类 4 种（光条 → / ← / ↓ / ↑，对应 1200×400 的白底浅灰竖条扫过动态图）：线性线遮罩，rotation 分别 −90°/90°/0°/180°，主控数字 x 或 y 在 −0.55 → +0.55（画面宽/高占比，±0.55 时整幅画面完全露出/完全不可见）之间按 easing 滑动，feather 0.10；同时用 `addShapeClip` 在片段同一时间跨度加一条亮白细长光条（竖条宽 0.022、高 1.044；横条反之），其 offsetX/offsetY 挂与遮罩完全相同的 keys，光条与显现边缘严丝合缝一起扫过；光条形状 clip 允许 stretch 不受文字限制。
+       - 形状类 4 种：光圈（circle 2.4，scale 0.01→1.5）、星形（star 2.4，0.01→2.6，按内切圆 0.45R 反算保证四角全开）、心形（heart 2.0，0.01→1.9）、幕帘双开（rectangle，宽 0.012→帧宽 1.06，高 = 帧高 1.06，按画幅宽高比换算成短边单位，避免高竖屏上下露不全）；scale/width 挂 keys。
+       - 作用范围沿用面板「入场 / 出场 / 双向」：入场 keys 0→s；出场 keys 1−s→1；双向 0(隐)→s(显,线性)→1−s(显,缓入)→1(隐)，出场窗只占最后 s；s 由时长滑块换算（4%–45%）。
+       - 会替换片段原有 masks（遮罩），UI 提示已写明；写入走 `updateClip(masks=...)`，光条与遮罩在同一次 change 内两个 batch（先建条拿 createdId，再写条 keys），撤销为两步。
+    2) 真·玻璃碎裂（Shatter.kt）：`shatterShards(aspect, seed)` 把画面切成 16 块 —— 以画面中心为冲击点 8 条带随机抖动的放射裂纹，内圈 8 个三角形 + 外圈 8 个四边形，逐片给出质心、飞散方向（远离冲击点的单位向量）、飞行距离、旋转角、缩放与时间错位；`shardMasks(shard, aspect)` 对多边形每条边生成一枚 intersect 线性遮罩（rotation = atan2(内法线x, −内法线y)，x/y 取边上一点，feather 0），多边形内点全部满足「dx·sinθ − dy·cosθ > 0」即被保留；`shardKeys` 给 offsetX/offsetY/rotation/scale 写散开/归位 keys（入场 lag·0.3s→s 缓出聚拢，出场 1−s+lag·0.3s→1 缓入飞散，双向两者，opacity 同步淡入淡出）；原片段保留为首块碎片（静态姿态 + anchorOpacityKeys 让整套碎片聚合时它淡出、聚成后它淡入）。
+       - 控制器 `applyShatter`：先一个 batch 连续 15 次 `duplicateClips`，再一个 batch 把 15 个副本逐个 `moveClipsToNewTrack`（各占一条顶层轨道）、原片段与每个副本写各自的 masks + 清掉旧的 5 个变换键 + 写碎片 keys；仅支持文字/形状/图片片段（其它类型提示不支持）；撤销两步。
+    3) 幕布（ChartFx.curtainStyle + ViewModel.addCurtain + ChartUi.CurtainPanel）：工具栏新增「幕布」工具，面板给出 12 色色板（纯黑第一）与「新建幕布」，在当前播放头处 `addShapeClip` 一张宽=画幅宽、高=1.0 的 square 形状片段（fill=所选色、无描边），时长默认到时间线结尾（空位 4 秒），生成后自动选中，可像普通形状片段拖动/裁剪/调透明度/加动效。
+    4) 动态图表（ChartFx.kt：ChartKind/ChartPoint/parseChartData/planChart + ChartUi.ChartPanel）：工具栏新增「图表」工具，面板可选直方图 / 饼图 / 折线图，多行文本框按「名称,数值」每行一项（支持中英逗号、冒号、等号、分号、空格、制表符、竖线分隔，数值可带 %，纯数字行自动命名 1,2,…），实时显示解析条数与合计，展开时长 0.3–3.0 秒，上限 直方图 8 / 饼图 7 / 折线 7 项。
+       - 直方图：2 根坐标轴 + 每项一根方柱（width=slot·0.58，height=(v/max)·plot 高，≥0.006）+ 数值文字 + 类目文字；柱子的 stretchY 0.02→1 与 offsetY 基线→柱心 用同一条缓出曲线，保证底边全程钉在基线上，逐根错开（窗口 = share·0.62，错位 = (share−窗口)/(n−1)）；数值、类目随后淡入。
+       - 折线图：2 轴 + 每段一条 line 形状（宽=段长，height 0，rotation=atan2(dy,dx)，strokeWidth 0.009）+ 每点一个 0.04 圆点 + 数值 + 类目；每段 stretchX 0.01→1 且 offsetX/offsetY 从起点同步滑到段中点（同一条 linear 曲线、按段依次占用 share 窗口），笔尖始终从 P 画到 Q；圆点与数值按「笔到达该点」的时刻用回弹缓动 scale 0.01→1 弹出。
+       - 饼图：每扇一个圆形 clip（直径 = 2R），叠加 3 枚遮罩 —— add 圆形（圆盘）+ intersect 非反转线遮罩（rotation 从扇区起始角线性 key 到结束角，保留「增长边」之前半平面）+ intersect **反转**线遮罩（rotation 固定 = 起始角，保留下半平面）；两线交点恰为从起始角顺时针增长到 k·占比 的楔形，钉在起始边不滑动；单扇 >180° 时自动拆成「扇N / 扇N续」两片同色半圆同时增长（两半平面交集最多 180°）；百分比文字（name + 四舍五入 %）按扇区中角位置摆放、扫完后淡入。
+       - 控制器 `addChart`：一次 batch 用 `addShapeClip` / `addTextClip` 建齐全部片段，第二次 batch 按「名字 + kind(+fontSize)」匹配新片段写 `setClipTransform` / `updateClip(masks)` / `setClipKey`；撤销两步。
+    5) 面板与图标：ClipLook.AnimationPanel 新增「遮罩擦除动效」区（8 个 chips）、「玻璃碎裂」入口（仅文字/形状/图片片段显示）、实时预览 WipePreview（按方向裁剪示例文字，并叠一条白色扫条，循环播放入场→停留→出场）；文字 clip 的面板过滤掉 needsStretch 的 4 组预设（拼接缝合/光条拉开/翻卡/字距收紧，它们对文字无效），图片与形状仍可用；KeyMotion 的 `keyGlass`/`keyShatter` 两组已删除（被真碎片替代）。新增 ConcatIcons.Chart / ConcatIcons.Curtain 两个图标；新面板 ChartPanel / CurtainPanel。
+    6) 本地化：en / zh-Hans 各新增 30 个 `phoneClipLook.*` 键（wipeTitle、wipeLtr/Rtl/Ttb/Btt、wipeIris/Star/Heart/Split、wipeHint、wipeBarName、shatter、shatterHint、shatterFail、chart、chartBar/Pie/Line、chartData、chartPlaceholder、chartBad、chartSummary、chartCapped、chartSeconds、chartNote、curtain、curtainAdd、curtainName、curtainNote、curtainHint），共 2283 键。
+    7) 测试：新增 KeyFxTest.kt 17 项，154 项断言内：wipe 掩码方向/缓动/两端取值与引擎掩码公式逐点核对、各类擦除在 7 种画幅下最终覆盖到画面四角、幕帘双开宽高按画幅换算、光条 keys 与遮罩 keys 逐点一致、玻璃碎片在 3 种画幅 × 4 组种子下 16 片碎片「每片保留自己质心 + 9×9 采样点每点恰好被 1 片覆盖」（无缝无叠）、散开/归位/双向 keys 与锚定透明度、数据解析 10 种写法、柱高比例与基线、折线旋转与绘制 keys、饼图用引擎 mask 公式复算 5 个时刻的楔形角度（含 >180° 拆片）、空/超限数据、幕布样式、文字面板过滤 stretch 预设。引擎侧 mask/keys 行为（mask.rs coverage_grown、wire.rs keyed()、titles.rs 文字路径不剥 mask）已读源码确认，尚未在真机上肉眼验收动态效果。
+  - 测试：全工程 `:app:testDebugUnitTest` 共 150 项单元测试全部通过（0.9.10 新增 KeyFxTest 17 项）。
   - 0.9.6 应用图标更新：
     1) 使用用户提供的透明底线框徽标（emblem-ico-icons 的 1024px 透明底母版）替换原蓝色猫图标，生成 mdpi 48 / hdpi 72 / xhdpi 96 / xxhdpi 144 / xxxhdpi 192 五档 `mipmap-*/ic_launcher.png`；保留透明背景与黑色线稿，未添加白底或底板；AndroidManifest 的 android:icon 仍指向 @mipmap/ic_launcher。
   - 0.9.5 通道曲线色阶条裁剪交互：
@@ -62,7 +81,7 @@ CyrilPhoto 0.9.9 源码包
   - 0.9.3：图形自动新建独立“形状”图层并支持点选后拖动节点/整体移动；PhotoCraft 操控变形（ARAP 三角网格、Rigid/Normal/Distort、三档密度、图钉）；发丝精修与保留明暗的头发染色；从图层生成帧+导出 GIF；全景重叠拼接、拼接对齐、5 种拼图模板；双指缩放/两指同向平移视角（只移动视图，双指落下自动回滚误触笔画）。
   - 0.9.2：10 种矢量图形拖拽绘制、内置仿剪贴板（历史/任意位置粘贴/图层粘贴）、自由变形、图层样式、动画时间轴等。
   - 0.9.0–0.9.1：PhotoCraft 实测色彩表、TIFF/APNG/SVG/PDF/JXL/色彩空间、ML Kit OCR/扫码/主体分割、Krita 高级画笔/磁性选区/图层样式、内置图片剪贴板侧栏等。
-  - 测试：全工程 `:app:testDebugUnitTest` 共 133 项单元测试全部通过（0.9.9 新增 KeyMotionTest 6 项，0.9.8 新增 StickerTransformTest 10 项，0.9.5 新增 CurveClipBarsTest 4 项，0.9.4 新增 RetouchTest 7 项）。
+  - 历史：0.9.9 新增 KeyMotionTest 6 项，0.9.8 新增 StickerTransformTest 10 项，0.9.5 新增 CurveClipBarsTest 4 项，0.9.4 新增 RetouchTest 7 项。
   - 仍存在的能力边界（如实说明）：
     * 美颜为肤色自动检测 + 用户微调路线，不包含人脸关键点识别，因此没有自动瘦脸/大眼/唇彩等需要五官定位的功能；可用 0.9.3 的操控变形手动做局部微调。
     * 肤色检测对极端光线、浓妆或复杂背景可能漏检/误检，可提高“肤色识别灵敏度”或先用选区圈定人像区域。
@@ -71,7 +90,8 @@ CyrilPhoto 0.9.9 源码包
     * ML Kit OCR/二维码/主体分割需真机首次下载/加载模型，Robolectric 环境不运行 ML Kit。
     * JPEG XL 编码走 arm64-v8a libjxl；x86_64/模拟器需另行提供对应 ABI。
     * 贴纸翻转/缩放/旋转是对象级变换，贴纸本身仍是 emoji 字形或内置 8 种图形，不支持导入外部 PNG 贴纸包；贴纸烘焙为位图后（合并到图层）即变回普通像素，不能再当对象编辑。
-    * 命名动效仍是引擎的 14 入场 / 14 出场 / 9 循环；0.9.9 的 12 组创意动效是"关键帧拼出来的"，所以能做出压扁、拉伸、抖动、过冲这类命名动效没有的形态，但仍然是整段画面一起变化——真正的逐字打字机、每个字符独立破碎（AE 的 CC Pixel Polly）、遮罩擦除式 Reveal 需要拆字或遮罩关键帧，当前引擎的键只到片段级的七个数字，做不到。
-    * 关键帧动画与命名动效是两套参数，同一半（入场或出场）只能二选一；套用创意预设会清掉该半的命名动效，这是有意为之，避免叠加后动作过大。
+    * 命名动效仍是引擎的 14 入场 / 14 出场 / 9 循环；创意动效（0.9.10 起 10 组）是关键帧拼出来的，能做出压扁、拉伸、抖动、过冲这类命名动效没有的形态，但仍是整段画面一起变化——逐字打字机、每个字符独立破碎需要引擎拆字，当前做不到；遮罩擦除式 Reveal 已由 0.9.10 的 8 种遮罩擦除动效（WipeFx）实现，玻璃碎裂由 16 片真碎片（Shatter）实现，二者都不作用于「整段画面」而是按 mask 裁出边缘/多边形。
+    * 遮罩擦除动效会**替换**片段原有 masks；它和「玻璃碎裂」都写 clip 级的 masks 与变换 keys，套用会覆盖该片段同名的旧键（动画面板「清除关键帧」可一并清掉）。玻璃碎裂需复制 16 份片段、各占一条新轨道，撤销为两步。
+    * 图表与幕布是「形状 + 文字片段」的规划器，不是引擎级图表对象：生成后每个柱/扇区/线段/文字都是普通片段，可单独再编辑；饼图单扇 >180° 时拆成两片同色半扇（「扇N / 扇N续」），后续调数据需删掉重建；图表只在生成时按填的数据展开，修改数据请撤销后重填。
     * 操控变形、发丝精修、全景拼接与美颜算法已通过 Robolectric 像素级单元测试，尚未在真机大画布上做性能压测；双指手势为 Compose 指针层实现，已通过控制器回滚单测与编译检查，交互手感需真机验收。
   - 本包未执行任何 git 提交/推送操作。

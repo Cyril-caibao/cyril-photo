@@ -793,7 +793,7 @@ class FakeEngineBridge(context: Context) : EngineBridge {
                     if (patch.has(chain)) clip.put(chain, patch.optJSONArray(chain) ?: JSONArray())
                 }
                 // Absent leaves it alone, null takes it off, a value replaces it.
-                for (field in listOf("transitionIn", "crop", "motion")) {
+                for (field in listOf("transitionIn", "crop", "motion", "shape")) {
                     if (patch.has(field)) {
                         val value = patch.optJSONObject(field)
                         if (value == null) clip.remove(field) else clip.put(field, value)
@@ -838,6 +838,13 @@ class FakeEngineBridge(context: Context) : EngineBridge {
                     .filterNot { it.optString("property") == property && kotlin.math.abs(it.optDouble("at") - at) < 0.002 }
                 val added = keys + JSONObject().put("property", property).put("at", at).put("value", command.getDouble("value")).put("ease", "linear")
                 clip.put("keys", JSONArray().apply { added.sortedWith(compareBy({ it.optString("property") }, { it.optDouble("at") })).forEach { put(it) } })
+                null
+            }
+            "clearClipKeys" -> {
+                val clip = clip(command.getString("clipId")) ?: return null
+                val property = command.getString("property")
+                val kept = (clip.optJSONArray("keys") ?: JSONArray()).objectsList().filterNot { it.optString("property") == property }
+                clip.put("keys", JSONArray().apply { kept.forEach { put(it) } })
                 null
             }
             "clearClipKey" -> {

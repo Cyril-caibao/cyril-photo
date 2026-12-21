@@ -75,8 +75,8 @@ class KeyMotionTest {
     }
 
     @Test fun thePoseFollowsTheScore() {
-        val glass = KEY_PRESETS.first()
-        // Fragments come from small, turned and off-centre; then everything settles.
+        // A preset that comes in spiralling: small, turned, invisible - then it settles.
+        val glass = KEY_PRESETS.first { it.poseAt(0.0).scale < 0.5f && "rotation" in it.properties }
         val start = glass.poseAt(0.0)
         assertTrue(start.scale < 0.5f)
         assertTrue(start.rotation < -10f)

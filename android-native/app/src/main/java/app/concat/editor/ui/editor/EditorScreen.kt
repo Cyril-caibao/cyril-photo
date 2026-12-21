@@ -109,7 +109,7 @@ import kotlinx.coroutines.delay
 private enum class Menu { Root, Audio, Text }
 
 /** A tool's options, open above the toolbar. */
-private enum class Panel { Speed, Volume, Opacity, Fade, Crop, Mask, Animation, TextNew, TextEdit, Effects, Filters, Transitions, Aspect, Background, Captions, Speech, Voiceover, Stickers, Cover }
+private enum class Panel { Speed, Volume, Opacity, Fade, Crop, Mask, Animation, TextNew, TextEdit, Effects, Filters, Transitions, Aspect, Background, Captions, Speech, Voiceover, Stickers, Cover, Chart, Curtain }
 
 /** The panels that belong to the selected clip, closed when it is let go. */
 private val CLIP_PANELS = setOf(Panel.Speed, Panel.Volume, Panel.Opacity, Panel.Fade, Panel.Crop, Panel.Mask, Panel.Animation, Panel.TextEdit, Panel.Effects, Panel.Filters)
@@ -368,7 +368,9 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                                             model.applyKeyMotion(preset, enter, exit, seconds, motion)
                                         },
                                         { model.clearKeyMotion(clip.id) },
-                                        close,
+                                        onApplyWipe = { preset, enter, exit, seconds -> model.applyWipe(preset, enter, exit, seconds) },
+                                        onShatter = { enter, exit, seconds -> model.applyShatter(enter, exit, seconds) },
+                                        onClose = close,
                                     )
                                 }
                                 Panel.TextNew -> TextPanel(null, { c, s, col, wt -> model.saveText(null, c, s, col, wt) }, close)
@@ -394,6 +396,8 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                                 }, onClose = close)
                                 Panel.Aspect -> view?.let { v -> AspectPanel(v, { model.setAspect(it.width, it.height) }, close) }
                                 Panel.Background -> BackgroundPanel(model::setBackground, close)
+                                Panel.Chart -> ChartPanel(model::addChart, close)
+                                Panel.Curtain -> CurtainPanel(model::addCurtain, close)
                                 Panel.Cover -> CoverPanel(
                                     ui.cover,
                                     named = view?.cover != null,
@@ -652,6 +656,8 @@ private fun toolsFor(selected: Clip?, menu: Menu, mainTrackId: String?, panel: P
                 Tool(ConcatIcons.Transition, stringResource(R.string.mediaPane_transitions), active = panel == Panel.Transitions, onClick = open(Panel.Transitions)),
                 Tool(ConcatIcons.Fit, stringResource(R.string.phoneEditor_aspect), active = panel == Panel.Aspect, onClick = open(Panel.Aspect)),
                 Tool(ConcatIcons.Slot, stringResource(R.string.clipInspector_background), active = panel == Panel.Background, onClick = open(Panel.Background)),
+                Tool(ConcatIcons.Curtain, stringResource(R.string.phoneClipLook_curtain), active = panel == Panel.Curtain, onClick = open(Panel.Curtain)),
+                Tool(ConcatIcons.Chart, stringResource(R.string.phoneClipLook_chart), active = panel == Panel.Chart, onClick = open(Panel.Chart)),
                 Tool(ConcatIcons.Sliders, stringResource(R.string.common_adjust)) {
                     a.selectMain()
                     a.catalogue(Shelf.Effects, true)
