@@ -82,7 +82,7 @@ object KindColors {
         ClipKind.Image -> image
         ClipKind.Text -> text
         ClipKind.Shape -> shape
-        ClipKind.Layer -> adjustment
+        ClipKind.Layer -> effect
         ClipKind.SoundLayer -> filter
         ClipKind.Transition -> transition
         ClipKind.Other -> shape

@@ -49,6 +49,7 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
@@ -191,6 +192,17 @@ fun Timeline(
         sound = stringResource(R.string.voice_sound),
         addMedia = stringResource(R.string.phoneTimeline_addMedia),
     )
+    val trackWords = TrackWords(
+        ruler = stringResource(R.string.phoneTimeline_tracks),
+        main = stringResource(R.string.phoneTimeline_trackMain),
+        text = stringResource(R.string.phoneTimeline_trackText),
+        audio = stringResource(R.string.phoneTimeline_trackAudio),
+        shape = stringResource(R.string.phoneTimeline_trackShape),
+        transition = stringResource(R.string.phoneTimeline_trackTransition),
+        effect = stringResource(R.string.phoneTimeline_trackEffect),
+        overlay = stringResource(R.string.phoneTimeline_trackOverlay),
+        empty = stringResource(R.string.phoneTimeline_trackEmpty),
+    )
     val currentView by rememberUpdatedState(view)
     val currentPosition by rememberUpdatedState(position)
     val currentSelected by rememberUpdatedState(selected)
@@ -262,6 +274,8 @@ fun Timeline(
 
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
+                    // The gutter names the lanes and takes no part in the edit.
+                    if (down.position.x < GUTTER.toPx()) return@awaitEachGesture
                     fling?.cancel()
                     scope.launch { knob.animateTo(1f, Motion.knob()) }
                     try {
@@ -269,7 +283,8 @@ fun Timeline(
                         val scale = scaleNow()
                         val playhead = currentPosition
                         val layout = layoutLanes(view, size.height.toFloat(), scrollY, this)
-                        val centre = size.width / 2f
+                        val gutter = GUTTER.toPx()
+                        val centre = gutter + (size.width - gutter) / 2f
                         fun timeAt(x: Float) = playhead + (x - centre) / scale
                         fun xOf(t: Double) = centre + ((t - playhead) * scale).toFloat()
                         val downRowIndex = layout.rowAt(down.position.y)
@@ -456,7 +471,8 @@ fun Timeline(
             },
     ) {
         val scale = if (pxPerSecond <= 0f) 64.dp.toPx() else pxPerSecond
-        val centre = size.width / 2f
+        val gutter = GUTTER.toPx()
+        val centre = gutter + (size.width - gutter) / 2f
         val layout = layoutLanes(view, size.height, scrollY, this)
         fun x(seconds: Double) = centre + ((seconds - position) * scale).toFloat()
         // Read so a strip or an outline landing draws the timeline again.
@@ -524,7 +540,7 @@ fun Timeline(
             }
         }
 
-        drawRuler(measurer, position, scale, centre)
+        drawRuler(measurer, position, scale, centre, left = gutter)
 
         // The playhead: a 2dp lime line with a knob that springs under a finger.
         val head = ConcatColors.accent
@@ -533,10 +549,15 @@ fun Timeline(
         val radius = (5 + 2.5f * knob.value).dp.toPx()
         drawCircle(head, radius, Offset(centre, knobY))
         drawCircle(ConcatColors.page, radius * 0.35f, Offset(centre, knobY))
+
+        // The gutter last: it names every lane and covers the clips' left ends under it.
+        drawGutter(measurer, trackWords, glyphs, view, layout.rows, gutter, RULER.toPx())
     }
 }
 
 private val RULER = Dimens.ruler
+/** The column before the lanes, naming each one. */
+private val GUTTER = 46.dp
 private val SOUND_LANE = 40.dp
 private val HANDLE = 14.dp
 private val LANE_GAP = 6.dp
@@ -657,8 +678,8 @@ private fun trimRange(view: ProjectView, clip: Clip, edge: String): Pair<Double,
 
 private fun ruleStyle() = TextStyle(color = ConcatColors.fgDim, fontSize = 9.sp, fontFamily = Inter, fontFeatureSettings = "tnum")
 
-/** Time along the top: a labelled tick every so often and dots between. */
-private fun DrawScope.drawRuler(measurer: TextMeasurer, position: Double, scale: Float, centre: Float) {
+/** Time along the top, right of the gutter: a labelled tick every so often and dots between. */
+private fun DrawScope.drawRuler(measurer: TextMeasurer, position: Double, scale: Float, centre: Float, left: Float) {
     drawRect(ConcatColors.page, Offset.Zero, Size(size.width, RULER.toPx()))
     val step = when {
         scale > 90.dp.toPx() -> 1.0
@@ -666,8 +687,9 @@ private fun DrawScope.drawRuler(measurer: TextMeasurer, position: Double, scale:
         scale > 15.dp.toPx() -> 5.0
         else -> 10.0
     }
-    val first = floor((position - centre / scale) / step) * step
-    val last = ceil((position + centre / scale) / step) * step
+    val span = centre - left
+    val first = floor((position - span / scale) / step) * step
+    val last = ceil((position + (size.width - centre) / scale) / step) * step
     var tick = max(0.0, first)
     val label = ruleStyle()
     val mid = 8.dp.toPx()
@@ -678,11 +700,11 @@ private fun DrawScope.drawRuler(measurer: TextMeasurer, position: Double, scale:
         // past the right edge asks for a negative width and throws.
         val text = measurer.measure("%02d:%02d".format(seconds / 60, seconds % 60), label)
         val x = at - text.size.width / 2f
-        if (x >= 0f && x + text.size.width <= size.width && abs(at - centre) > text.size.width / 2f + 2.dp.toPx()) {
+        if (x >= left && x + text.size.width <= size.width && abs(at - centre) > text.size.width / 2f + 2.dp.toPx()) {
             drawText(text, topLeft = Offset(x, mid - text.size.height / 2f))
         }
         val half = centre + ((tick + step / 2 - position) * scale).toFloat()
-        if (half in 0f..size.width) drawCircle(ConcatColors.fgDim, 1.2.dp.toPx(), Offset(half, mid))
+        if (half in left..size.width) drawCircle(ConcatColors.fgDim, 1.2.dp.toPx(), Offset(half, mid))
         tick += step
     }
 }
@@ -907,6 +929,92 @@ private fun DrawScope.drawSelection(measurer: TextMeasurer, clip: Clip, left: Fl
 
 /** Before the main track, its cover and its sound switch; after it, "+"; on each cut, a transition button. */
 /** The words the main track draws on the canvas, looked up in composition. */
+/** What a lane's chip in the gutter says. */
+private class TrackWords(
+    val ruler: String,
+    val main: String,
+    val text: String,
+    val audio: String,
+    val shape: String,
+    val transition: String,
+    val effect: String,
+    val overlay: String,
+    val empty: String,
+) {
+    fun label(role: TrackRole): String = when (role) {
+        TrackRole.Main -> main
+        TrackRole.Text -> text
+        TrackRole.Audio -> audio
+        TrackRole.Shape -> shape
+        TrackRole.Transition -> transition
+        TrackRole.Effect -> effect
+        TrackRole.Overlay -> overlay
+        TrackRole.Empty -> empty
+    }
+}
+
+/**
+ * The column before the lanes: its title over the ruler ("Tracks") and one
+ * chip per lane with a glyph and a name — the main track, text, audio,
+ * shapes, transitions, effect layers, overlays or an empty slot.
+ */
+private fun DrawScope.drawGutter(
+    measurer: TextMeasurer,
+    words: TrackWords,
+    glyphs: TimelineGlyphs,
+    view: ProjectView,
+    rows: List<LaneRow>,
+    gutter: Float,
+    ruler: Float,
+) {
+    drawRect(ConcatColors.page, Offset.Zero, Size(gutter, size.height))
+    val corner = measurer.measure(
+        words.ruler,
+        TextStyle(color = ConcatColors.fgMuted, fontSize = 9.sp, fontFamily = Inter, fontWeight = FontWeight.Medium),
+        maxLines = 1,
+    )
+    drawText(corner, topLeft = Offset(max(2.dp.toPx(), (gutter - corner.size.width) / 2f), (ruler - corner.size.height) / 2f))
+    drawLine(ConcatColors.lineStrong, Offset(gutter, 0f), Offset(gutter, size.height), strokeWidth = 1.dp.toPx())
+    val pad = 4.dp.toPx()
+    for (row in rows) {
+        val role = trackRole(view, row.trackId, row.main)
+        val glyph = when (role) {
+            TrackRole.Main -> glyphs.film
+            TrackRole.Text -> glyphs.text
+            TrackRole.Audio -> glyphs.music
+            TrackRole.Shape -> glyphs.shapes
+            TrackRole.Transition -> glyphs.transition
+            TrackRole.Effect -> glyphs.sparkle
+            TrackRole.Overlay -> glyphs.image
+            TrackRole.Empty -> glyphs.plus
+        }
+        val tint = when (role) {
+            TrackRole.Main -> KindColors.video.color
+            TrackRole.Text -> KindColors.text.color
+            TrackRole.Audio -> KindColors.audio.color
+            TrackRole.Shape -> KindColors.shape.color
+            TrackRole.Transition -> KindColors.transition.color
+            TrackRole.Effect -> KindColors.effect.color
+            TrackRole.Overlay -> KindColors.image.color
+            TrackRole.Empty -> ConcatColors.fgDim
+        }
+        val height = min(row.height - 6.dp.toPx(), 24.dp.toPx()).coerceAtLeast(14.dp.toPx())
+        val width = gutter - pad * 2
+        drawRoundRect(ConcatColors.launchRaised, Offset(pad, row.centre - height / 2f), Size(width, height), CornerRadius(5.dp.toPx()))
+        val text = measurer.measure(words.label(role), TextStyle(color = ConcatColors.fg, fontSize = 9.sp, fontFamily = Inter), maxLines = 1)
+        val g = min(10.dp.toPx(), height * 0.62f)
+        val gap = 3.dp.toPx()
+        val total = g + gap + text.size.width
+        if (total <= width - 2.dp.toPx()) {
+            val start = pad + (width - total) / 2f
+            glyph(glyph, Offset(start, row.centre - g / 2f), g, tint)
+            drawText(text, topLeft = Offset(start + g + gap, row.centre - text.size.height / 2f))
+        } else {
+            drawText(text, topLeft = Offset(pad + max(1.dp.toPx(), (width - text.size.width) / 2f), row.centre - text.size.height / 2f))
+        }
+    }
+}
+
 private class MainWords(val cover: String, val muted: String, val sound: String, val addMedia: String)
 
 private fun DrawScope.drawMainExtras(

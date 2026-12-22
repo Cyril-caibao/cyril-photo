@@ -1,4 +1,4 @@
-CyrilPhoto 0.9.10 源码包
+CyrilPhoto 0.9.11 源码包
 ========================
 
 
@@ -68,7 +68,15 @@ CyrilPhoto 0.9.10 源码包
     5) 面板与图标：ClipLook.AnimationPanel 新增「遮罩擦除动效」区（8 个 chips）、「玻璃碎裂」入口（仅文字/形状/图片片段显示）、实时预览 WipePreview（按方向裁剪示例文字，并叠一条白色扫条，循环播放入场→停留→出场）；文字 clip 的面板过滤掉 needsStretch 的 4 组预设（拼接缝合/光条拉开/翻卡/字距收紧，它们对文字无效），图片与形状仍可用；KeyMotion 的 `keyGlass`/`keyShatter` 两组已删除（被真碎片替代）。新增 ConcatIcons.Chart / ConcatIcons.Curtain 两个图标；新面板 ChartPanel / CurtainPanel。
     6) 本地化：en / zh-Hans 各新增 30 个 `phoneClipLook.*` 键（wipeTitle、wipeLtr/Rtl/Ttb/Btt、wipeIris/Star/Heart/Split、wipeHint、wipeBarName、shatter、shatterHint、shatterFail、chart、chartBar/Pie/Line、chartData、chartPlaceholder、chartBad、chartSummary、chartCapped、chartSeconds、chartNote、curtain、curtainAdd、curtainName、curtainNote、curtainHint），共 2283 键。
     7) 测试：新增 KeyFxTest.kt 17 项，154 项断言内：wipe 掩码方向/缓动/两端取值与引擎掩码公式逐点核对、各类擦除在 7 种画幅下最终覆盖到画面四角、幕帘双开宽高按画幅换算、光条 keys 与遮罩 keys 逐点一致、玻璃碎片在 3 种画幅 × 4 组种子下 16 片碎片「每片保留自己质心 + 9×9 采样点每点恰好被 1 片覆盖」（无缝无叠）、散开/归位/双向 keys 与锚定透明度、数据解析 10 种写法、柱高比例与基线、折线旋转与绘制 keys、饼图用引擎 mask 公式复算 5 个时刻的楔形角度（含 >180° 拆片）、空/超限数据、幕布样式、文字面板过滤 stretch 预设。引擎侧 mask/keys 行为（mask.rs coverage_grown、wire.rs keyed()、titles.rs 文字路径不剥 mask）已读源码确认，尚未在真机上肉眼验收动态效果。
-  - 测试：全工程 `:app:testDebugUnitTest` 共 150 项单元测试全部通过（0.9.10 新增 KeyFxTest 17 项）。
+  - 0.9.11 时间线轨道标签栏 + 效果轨道：
+    1) 轨道标签栏（Timeline.kt + 新文件 Tracks.kt）：时间线最左侧固定 46dp 的 gutter 列，按轨道内容给它起名——主轨（mainTrackIndex 那条，蓝）、文字（粉）、音频（绿）、形状（金）、转场（青柠）、效果（橙红，轨道上全是 Layer 片段）、叠加（紫，混合或其它）、空轨（灰）；左上角「轨道」标题。列宽、中心点 x 与刻度尺起点都从 gutter 之后算起，触摸落在 gutter 内直接忽略（不拖动、不点选、不裁剪），gutter 在最后绘制以盖住片段左端。轨道角色判定是纯函数 `trackRole(view, trackId, main)`：有转场即「转场」，全 Layer 即「效果」，全 Text / Shape / Audio|SoundLayer 各归其类，混合为「叠加」，空为「空轨」。`KindColors.of(ClipKind.Layer)` 由紫色 adjustment 改为橙红 effect。
+    2) 原生效果轨道：wire 命令 `addLayerClip{start, effectId, name, duration?, sound?, trackId?}`（引擎 concat-doc `add_layer` → `Content::Layer`，flatten 时在其跨度内对其下方所有轨道施加效果链）此前 Kotlin 未封装，本轮新增 `Commands.addLayerClip`，并在 FakeEngineBridge 补了同名分支（kind "layer"、videoEffects[0]={id,params:{},enabled:true}、落 firstFreeAbove）。
+    3) EditorViewModel：`applyPackage(kind="effect")` 不再把特效追加到选中片段的 videoEffects 上，而是在播放头处新建效果图层片段——`start = 播放头`（夹在 0..片长），`length = effectLayerLength(片长 - start)`（3 秒；片尾剩余不足 3 秒且 ≥0.5 秒时取剩余，否则仍给 3 秒），建好后自动选中新片段；若当前选中的本身就是 Layer 片段，则改为一个 batch：`setChain(clipId, "videoEffects", [fresh])` + `updateClip(name)`，即换特效。新增 `setLayerDuration(clipId, seconds)`（`trimClip(clipId, "end", seconds - duration, ripple=false)`，由引擎夹在同轨邻居与最小长度内）与 `removeEffectLayer(clipId)`（`removeClips(ripple=false)` 并清掉选中）。滤镜（filter）与音频效果仍按原样追加到选中片段的 videoEffects / filters。
+    4) 效果图层面板（新文件 EffectLayer.kt，选中片段 kind==Layer 时 EditorScreen 的 Panel.Effects 改开它）：标题为特效名；时长 ValueSlider（0.2s..max(30, 片长+15, 当前时长+5)，松手提交 setLayerDuration，裁剪片段两端时滑块随 clip.duration 同步）；参数分区——「频率 · 参数名」（`frequencyParam` 依序取 speed → bpm → tempo → rate → flicker → fps 中第一个可拖数字旋钮）、「强度」（`strengthParam` 取包声明的 intensity，缺省时取 amount，且必须是 float/int）、「参数」（其余所有旋钮：数字用青柠滑杆并按 step 吸附、bool 用开关、enum 用 chips）；每个旋钮改动都通过既有的 `editor.setLink(clip.id, "videoEffects", 0, …)` 实时生效（经 CONFLATED 合流通道串行下发，不刷撤销栈）；底部「删除效果」GhostButton；并有一段说明文字。
+    5) 本地化：en / zh-Hans 各新增 `phoneTimeline.tracks/trackMain/trackText/trackAudio/trackShape/trackTransition/trackEffect/trackOverlay/trackEmpty` 与 `phoneClipLook.effectPanel/effectDuration/effectFreq/effectStrength/effectParams/effectNote/effectRemove` 共 16 键，两语言各 2299 键。
+    6) 测试：新增 TracksTest.kt 4 项（合成 ProjectView/Clip/PackageInfo，不需引擎）：轨道角色各分支（含空轨、混合叠加、Layer+Text 混合、含转场优先、主轨即使为空也是主轨）；频率旋钮优先级与 bool/enum 不算频率；强度旋钮取 intensity / amount 且 bool 不算；默认时长 3s / 剩余不足取剩余 / 片尾或越界仍给 3s。
+    7) 能力边界（如实）：频率即特效自带的速度类旋钮，没有 speed/bpm 类参数的 47 个特效包里有的只显示其原有参数（不虚构旋钮）；效果图层落在引擎 `lane_for(above=true)` 选出的最顶空闲轨道，同一时段多个效果片段各占一条轨道，标签栏按轨道内容判定（全 Layer 才显示「效果」，效果片段与文字/形状混到一条轨道时显示「叠加」）；addLayerClip 的撤销为一步；本版未在真机上肉眼验收轨道标签与效果轨道的实际渲染。
+  - 测试：全工程 `:app:testDebugUnitTest` 共 154 项单元测试全部通过（0.9.11 新增 TracksTest 4 项；0.9.10 新增 KeyFxTest 17 项）。
   - 0.9.6 应用图标更新：
     1) 使用用户提供的透明底线框徽标（emblem-ico-icons 的 1024px 透明底母版）替换原蓝色猫图标，生成 mdpi 48 / hdpi 72 / xhdpi 96 / xxhdpi 144 / xxxhdpi 192 五档 `mipmap-*/ic_launcher.png`；保留透明背景与黑色线稿，未添加白底或底板；AndroidManifest 的 android:icon 仍指向 @mipmap/ic_launcher。
   - 0.9.5 通道曲线色阶条裁剪交互：
@@ -93,5 +101,6 @@ CyrilPhoto 0.9.10 源码包
     * 命名动效仍是引擎的 14 入场 / 14 出场 / 9 循环；创意动效（0.9.10 起 10 组）是关键帧拼出来的，能做出压扁、拉伸、抖动、过冲这类命名动效没有的形态，但仍是整段画面一起变化——逐字打字机、每个字符独立破碎需要引擎拆字，当前做不到；遮罩擦除式 Reveal 已由 0.9.10 的 8 种遮罩擦除动效（WipeFx）实现，玻璃碎裂由 16 片真碎片（Shatter）实现，二者都不作用于「整段画面」而是按 mask 裁出边缘/多边形。
     * 遮罩擦除动效会**替换**片段原有 masks；它和「玻璃碎裂」都写 clip 级的 masks 与变换 keys，套用会覆盖该片段同名的旧键（动画面板「清除关键帧」可一并清掉）。玻璃碎裂需复制 16 份片段、各占一条新轨道，撤销为两步。
     * 图表与幕布是「形状 + 文字片段」的规划器，不是引擎级图表对象：生成后每个柱/扇区/线段/文字都是普通片段，可单独再编辑；饼图单扇 >180° 时拆成两片同色半扇（「扇N / 扇N续」），后续调数据需删掉重建；图表只在生成时按填的数据展开，修改数据请撤销后重填。
+    * 效果轨道的「频率」是效果包自带的速度类旋钮（speed / bpm / tempo / rate / flicker / fps），并非每个特效包都有；没有的包在效果图层面板里只显示它自己的参数（强度等），不会凭空多出频率。滤镜（filter）与音频效果仍附在选中片段上，不建效果图层。
     * 操控变形、发丝精修、全景拼接与美颜算法已通过 Robolectric 像素级单元测试，尚未在真机大画布上做性能压测；双指手势为 Compose 指针层实现，已通过控制器回滚单测与编译检查，交互手感需真机验收。
   - 本包未执行任何 git 提交/推送操作。

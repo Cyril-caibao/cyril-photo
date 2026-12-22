@@ -741,6 +741,19 @@ class FakeEngineBridge(context: Context) : EngineBridge {
                     .put("videoEffects", JSONArray().put(JSONObject().put("id", pkg).put("params", JSONObject()).put("enabled", true))))
                 id
             }
+            "addLayerClip" -> {
+                val start = max(0.0, command.getDouble("start"))
+                val length = command.optDouble("duration", 3.0).takeIf { !it.isNaN() && it > 0.0 } ?: 3.0
+                val track = command.optString("trackId").takeIf { !command.isNull("trackId") && it.isNotEmpty() }
+                    ?: firstFreeAbove(start, start + length)
+                val id = mint("c")
+                val pkg = command.getString("effectId")
+                clips.put(JSONObject().put("id", id).put("trackId", track).put("mediaId", "")
+                    .put("name", command.optString("name").ifBlank { pkg }).put("kind", "layer")
+                    .put("start", start).put("duration", length).put("sourceStart", 0.0).put("volume", 1.0).put("speed", 1.0)
+                    .put("videoEffects", JSONArray().put(JSONObject().put("id", pkg).put("params", JSONObject()).put("enabled", true))))
+                id
+            }
             "removeClips" -> {
                 val ids = command.getJSONArray("clipIds").let { a -> (0 until a.length()).map { a.getString(it) }.toSet() }
                 val removed = clipList().filter { it.getString("id") in ids }

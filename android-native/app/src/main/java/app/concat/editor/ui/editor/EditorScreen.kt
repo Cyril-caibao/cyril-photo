@@ -382,7 +382,9 @@ fun EditorScreen(path: String, session: Int, onClosed: () -> Unit, startTool: St
                                         caption = view?.tracks?.firstOrNull { it.id == clip.trackId }?.captions != null,
                                     )
                                 }
-                                Panel.Effects -> PackagePanel(Shelf.Effects, catalogue, model, onMore = {
+                                Panel.Effects -> selected?.takeIf { it.kind == ClipKind.Layer }?.let { layer ->
+                                    EffectLayerPanel(layer, catalogue, model, close)
+                                } ?: PackagePanel(Shelf.Effects, catalogue, model, onMore = {
                                     catalogueAdjust = false
                                     catalogueShelf = Shelf.Effects
                                 }, onClose = close)

@@ -407,6 +407,15 @@ object Commands {
         op("addTransitionClip").put("transitionId", transitionId).put("name", name).put("start", start)
             .put("trackId", trackId ?: JSONObject.NULL).apply { if (duration != null) put("duration", duration) }
 
+    /**
+     * An effect as a clip of its own on its lane (the effect track): its
+     * chain plays over every lane beneath it for its span, its opacity the
+     * strength.
+     */
+    fun addLayerClip(effectId: String, name: String, start: Double, duration: Double? = null, trackId: String? = null, sound: Boolean = false) =
+        op("addLayerClip").put("effectId", effectId).put("name", name).put("start", start).put("sound", sound)
+            .put("trackId", trackId ?: JSONObject.NULL).apply { if (duration != null) put("duration", duration) }
+
     /** A whole chain as `updateClip` replaces it: [field] is "videoEffects" or "filters". */
     fun setChain(clipId: String, field: String, chain: List<JSONObject>) =
         updateClip(clipId, JSONObject().put(field, JSONArray().apply { chain.forEach { put(it) } }))

@@ -2283,5 +2283,21 @@
   "phoneClipLook.curtainAdd": "新建幕布",
   "phoneClipLook.curtainName": "幕布",
   "phoneClipLook.curtainNote": "选一种颜色，在当前播放头处新建一张铺满画面的纯色幕布（纯黑可做转场黑场）。",
-  "phoneClipLook.curtainHint": "当前颜色 %1$s · 幕布是普通形状片段：可拖动、裁剪、调透明度和加动效。"
+  "phoneClipLook.curtainHint": "当前颜色 %1$s · 幕布是普通形状片段：可拖动、裁剪、调透明度和加动效。",
+  "phoneTimeline.tracks": "轨道",
+  "phoneTimeline.trackMain": "主轨",
+  "phoneTimeline.trackText": "文字",
+  "phoneTimeline.trackAudio": "音频",
+  "phoneTimeline.trackShape": "形状",
+  "phoneTimeline.trackTransition": "转场",
+  "phoneTimeline.trackEffect": "效果",
+  "phoneTimeline.trackOverlay": "叠加",
+  "phoneTimeline.trackEmpty": "空轨",
+  "phoneClipLook.effectPanel": "效果",
+  "phoneClipLook.effectDuration": "时长",
+  "phoneClipLook.effectFreq": "频率",
+  "phoneClipLook.effectStrength": "强度",
+  "phoneClipLook.effectParams": "参数",
+  "phoneClipLook.effectNote": "效果图层位于效果轨道上，在其时长内作用于它下面的所有画面：拖动片段两端或上面的滑块可改时长，频率、强度等参数实时生效。",
+  "phoneClipLook.effectRemove": "删除效果"
 }

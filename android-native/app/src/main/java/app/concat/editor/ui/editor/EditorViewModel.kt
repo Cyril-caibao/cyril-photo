@@ -329,10 +329,55 @@ class EditorViewModel(application: Application, val path: String) : AndroidViewM
             }
             return
         }
-        val clip = selectedClip() ?: return say(t(R.string.phoneEditor_selectClipFirst))
+        val clip = selectedClip()
+        if (kind == "effect") {
+            if (clip?.kind == ClipKind.Layer) {
+                // A layer selected: this package takes the place of what it lays on.
+                change(name) {
+                    apply(
+                        Commands.batch(
+                            listOf(
+                                Commands.setChain(clip.id, "videoEffects", listOf(AppliedEffect.fresh(packageId))),
+                                Commands.updateClip(clip.id, JSONObject().put("name", name)),
+                            ),
+                        ),
+                    )
+                }
+                return
+            }
+            // An effect of its own: a layer clip on the effect track from the
+            // playhead on, three seconds long or what is left of the edit.
+            val view = _ui.value.view ?: return
+            val start = _ui.value.position.coerceIn(0.0, view.duration)
+            val length = effectLayerLength(view.duration - start)
+            change(name) {
+                val after = apply(Commands.addLayerClip(packageId, name, start, length))
+                after.createdId?.let { id -> _ui.update { it.copy(selected = id) } }
+                after
+            }
+            return
+        }
+        if (clip == null) return say(t(R.string.phoneEditor_selectClipFirst))
         val field = if (kind == "audio") "filters" else "videoEffects"
         val chain = (if (kind == "audio") clip.filters else clip.videoEffects).map { it.raw }
         change(name) { apply(Commands.setChain(clip.id, field, chain + AppliedEffect.fresh(packageId))) }
+    }
+
+    /** An effect layer's length set to [seconds]: its tail trimmed by the difference. */
+    fun setLayerDuration(clipId: String, seconds: Double) {
+        val clip = _ui.value.view?.clip(clipId) ?: return
+        val delta = seconds - clip.duration
+        if (kotlin.math.abs(delta) < 0.02) return
+        change(t(R.string.phoneClipLook_effectDuration)) { apply(Commands.trimClip(clipId, "end", delta, ripple = false)) }
+    }
+
+    /** An effect layer taken off its track; nothing else moves. */
+    fun removeEffectLayer(clipId: String) {
+        change(t(R.string.phoneClipLook_effectRemove)) {
+            val after = apply(Commands.removeClips(listOf(clipId), ripple = false))
+            _ui.update { if (it.selected == clipId) it.copy(selected = null) else it }
+            after
+        }
     }
 
     private val liveChains = Channel<Triple<String, String, List<JSONObject>>>(Channel.CONFLATED)

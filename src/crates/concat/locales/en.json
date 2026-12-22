@@ -2283,5 +2283,21 @@
   "phoneClipLook.curtainAdd": "Add curtain",
   "phoneClipLook.curtainName": "Curtain",
   "phoneClipLook.curtainNote": "Pick a colour and add a frame-filling sheet of it at the playhead (pure black for a blackout).",
-  "phoneClipLook.curtainHint": "Colour %1$s - a curtain is an ordinary shape clip: move, trim, fade and animate it."
+  "phoneClipLook.curtainHint": "Colour %1$s - a curtain is an ordinary shape clip: move, trim, fade and animate it.",
+  "phoneTimeline.tracks": "Tracks",
+  "phoneTimeline.trackMain": "Main",
+  "phoneTimeline.trackText": "Text",
+  "phoneTimeline.trackAudio": "Audio",
+  "phoneTimeline.trackShape": "Shape",
+  "phoneTimeline.trackTransition": "Trans",
+  "phoneTimeline.trackEffect": "FX",
+  "phoneTimeline.trackOverlay": "Over",
+  "phoneTimeline.trackEmpty": "Empty",
+  "phoneClipLook.effectPanel": "Effect",
+  "phoneClipLook.effectDuration": "Duration",
+  "phoneClipLook.effectFreq": "Frequency",
+  "phoneClipLook.effectStrength": "Strength",
+  "phoneClipLook.effectParams": "Parameters",
+  "phoneClipLook.effectNote": "An effect layer sits on the effect track and plays over every picture beneath it for its length: drag either end of the clip or this slider to set how long it lasts; frequency, strength and the other knobs apply live.",
+  "phoneClipLook.effectRemove": "Remove effect"
 }
